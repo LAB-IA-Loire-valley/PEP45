@@ -34,4 +34,4 @@ Le parcours PDF produit un Word éditable à partir du texte extractible. Le fic
 
 Pour prévisualiser le texte, envoyer le PDF et le numéro facultatif `page` à `POST /adaptations/jobs/pdf-preview`. La réponse indique le nombre de pages, un extrait du texte de la page ou une limite détectée. L’aperçu ne crée pas de tâche.
 
-Vérifier la mise en page et l’ordre de lecture avant utilisation. Une page scannée ou contenant des éléments graphiques détectés empêche le traitement si elle est sélectionnée. Les PDF chiffrés ne sont pas pris en charge. La conversion ne reconstruit pas les colonnes, tableaux, formules ou styles source.
+Quand une page sélectionnée contient une image détectée, le worker peut utiliser l’OCR local et signaler les mots incertains dans le Word. Suivre la [recette OCR](recette-ocr.md) pour l’installation et la validation. Vérifier la mise en page et l’ordre de lecture avant utilisation. Les PDF chiffrés et les éléments graphiques vectoriels non pris en charge restent signalés. La conversion ne reconstruit pas les colonnes, tableaux, formules ou styles source.
