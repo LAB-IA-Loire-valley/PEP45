@@ -6,9 +6,11 @@ from sqlalchemy.exc import OperationalError
 from src.adapters.database import build_engine
 from src.adapters.job_files import JobFiles
 from src.adapters.jobs import JobQueue
+from src.adapters.ocr import recognize_pdf_page
 from src.adapters.pdf_text import extract_pdf_pages
 from src.adapters.word import DocumentTooLarge, InvalidDocument, WordFormatter
 from src.domain.jobs import SourceFormat
+from src.domain.ocr import OcrError
 
 logger = logging.getLogger(__name__)
 LEASE_SECONDS = 300
@@ -27,13 +29,17 @@ def process_next_job(
         formatter = WordFormatter()
         if claim.source_format is SourceFormat.PDF:
             output = formatter.format_text_pages(
-                extract_pdf_pages(source, selected_pages=claim.selected_pages),
+                extract_pdf_pages(
+                    source,
+                    selected_pages=claim.selected_pages,
+                    recognize=recognize_pdf_page,
+                ),
                 claim.profile,
             )
         else:
             output = formatter.format(source, claim.profile)
         files.write_result(claim.id, claim.claim_id, output)
-    except (InvalidDocument, DocumentTooLarge) as error:
+    except (InvalidDocument, DocumentTooLarge, OcrError) as error:
         queue.finish(claim, error=str(error))
     except Exception as error:
         logger.error("Adaptation %s : %s", claim.id, type(error).__name__)

@@ -1,32 +1,6 @@
-import os
-import shutil
-import subprocess
-
-import pytest
 from ocr_samples import build_scan
 
 from src.adapters.ocr import parse_tesseract_tsv, recognize_pdf_page
-
-
-@pytest.fixture(scope="session")
-def tesseract_available():
-    command = os.environ.get("PEP45_TESSERACT_BIN", "tesseract")
-    if shutil.which(command):
-        languages = (
-            subprocess.run(
-                [command, "--list-langs"],
-                capture_output=True,
-                check=True,
-                timeout=10,
-            )
-            .stdout.decode("utf-8")
-            .splitlines()
-        )
-        if "fra" in languages:
-            return
-    if os.environ.get("PEP45_REQUIRE_OCR_TESTS") == "1":
-        pytest.fail("La CI exige Tesseract et les données de langue fra.")
-    pytest.skip("Tesseract et la langue française sont nécessaires pour ce test.")
 
 
 def test_tsv_preserves_lines_and_marks_low_confidence_words():

@@ -3,13 +3,16 @@ from uuid import uuid4
 
 import pytest
 from docx import Document
+from docx.enum.text import WD_COLOR_INDEX
 from fastapi.testclient import TestClient
+from ocr_samples import build_scan
 from pdf_samples import build_pdf
 from sqlalchemy import delete
 
 from src.adapters.database import build_engine
 from src.adapters.jobs import jobs
 from src.api.main import create_app
+from src.domain.ocr import OcrPage, OcrWord
 from src.worker.main import process_next_job
 
 
@@ -207,3 +210,53 @@ def test_job_api_validates_and_persists_book_reference(
             url = response.headers["Location"]
             assert client.get(url).json()["isbn_ean"] == normalized
         client.delete(f"/profiles/{profile_id}")
+
+
+def test_hybrid_pdf_recovers_the_scanned_exercise_once(
+    job_app, profile_settings, tesseract_available
+):
+    with TestClient(job_app) as client:
+        profile = client.post("/profiles", json=profile_settings).json()
+        response = client.post(
+            "/adaptations/jobs",
+            data={"profile_id": profile["id"]},
+            files={"document": ("hybride.pdf", build_scan(hybrid=True))},
+        )
+        assert response.status_code == 202
+        assert process_next_job(job_app.state.jobs, job_app.state.job_files)
+        job = client.get(response.headers["Location"]).json()
+        assert job["status"] == "succeeded", job["error"]
+        result = client.get(job["result_url"])
+        output = Document(BytesIO(result.content))
+        text = "\n".join(p.text for p in output.paragraphs)
+        assert text.count("Exercice de lecture") == 1
+        assert "Complète la phrase." in text
+        assert "OCR" in text
+        assert "Le chat dort." in text
+        client.delete(f"/profiles/{profile['id']}")
+
+
+def test_uncertain_ocr_words_are_highlighted_in_the_word_export(
+    job_app, profile_settings, monkeypatch
+):
+    def recognize(_source, number):
+        return OcrPage(number, ((OcrWord("Texte", False), OcrWord("incertain", True)),))
+
+    monkeypatch.setattr("src.worker.main.recognize_pdf_page", recognize)
+    with TestClient(job_app) as client:
+        profile = client.post("/profiles", json=profile_settings).json()
+        response = client.post(
+            "/adaptations/jobs",
+            data={"profile_id": profile["id"]},
+            files={"document": ("test.pdf", build_scan())},
+        )
+        assert process_next_job(job_app.state.jobs, job_app.state.job_files)
+        job = client.get(response.headers["Location"]).json()
+        assert job["status"] == "succeeded"
+        output = Document(BytesIO(client.get(job["result_url"]).content))
+        runs = [run for p in output.paragraphs for run in p.runs]
+        uncertain = next(run for run in runs if run.text == "incertain")
+        known = next(run for run in runs if run.text == "Texte")
+        assert uncertain.font.highlight_color is WD_COLOR_INDEX.YELLOW
+        assert known.font.highlight_color is None
+        client.delete(f"/profiles/{profile['id']}")

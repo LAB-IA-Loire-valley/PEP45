@@ -3,6 +3,7 @@ from zipfile import BadZipFile, ZipFile
 
 from docx import Document
 from docx.document import Document as WordDocument
+from docx.enum.text import WD_COLOR_INDEX
 from docx.oxml.ns import qn
 from docx.parts.hdrftr import FooterPart, HeaderPart
 from docx.shared import Pt
@@ -10,6 +11,7 @@ from docx.text.hyperlink import Hyperlink
 from docx.text.paragraph import Paragraph
 from lxml.etree import XMLSyntaxError
 
+from src.domain.ocr import OcrPage
 from src.domain.profiles import ProfileSettings
 
 DOCX_MEDIA_TYPE = (
@@ -58,10 +60,25 @@ class WordFormatter:
         return self._apply_styles(document, settings)
 
     def format_text_pages(
-        self, pages: list[tuple[str, ...]], settings: ProfileSettings
+        self, pages: list[tuple[str, ...] | OcrPage], settings: ProfileSettings
     ) -> bytes:
         document = Document()
         for page_index, lines in enumerate(pages):
+            if isinstance(lines, OcrPage):
+                notice = document.add_paragraph(
+                    f"OCR — page source {lines.number}. Relire le texte et vérifier les visuels."
+                )
+                notice.paragraph_format.page_break_before = page_index > 0
+                notice.paragraph_format.keep_with_next = True
+                for words in lines.lines:
+                    paragraph = document.add_paragraph()
+                    for index, word in enumerate(words):
+                        if index:
+                            paragraph.add_run(" ")
+                        run = paragraph.add_run(word.text)
+                        if word.uncertain:
+                            run.font.highlight_color = WD_COLOR_INDEX.YELLOW
+                continue
             for line_index, line in enumerate(lines):
                 paragraph = document.add_paragraph(line)
                 if page_index > 0 and line_index == 0:
