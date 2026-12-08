@@ -177,3 +177,33 @@ def test_job_api_rejects_invalid_page_selection(job_app, profile_settings, selec
         )
         assert response.status_code == 422
         client.delete(f"/profiles/{profile_id}")
+
+
+@pytest.mark.parametrize(
+    "submitted,normalized",
+    [
+        ("978-0-000-00000-2", "9780000000002"),
+        ("0 8044 2957 x", "080442957X"),
+        ("96385074", "96385074"),
+        ("9780000000003", None),
+        ("bad reference", None),
+    ],
+)
+def test_job_api_validates_and_persists_book_reference(
+    job_app, profile_settings, submitted, normalized
+):
+    with TestClient(job_app) as client:
+        profile_id = client.post("/profiles", json=profile_settings).json()["id"]
+        response = client.post(
+            "/adaptations/jobs",
+            data={"profile_id": profile_id, "isbn_ean": submitted},
+            files={"document": ("test.docx", _docx())},
+        )
+        if normalized is None:
+            assert response.status_code == 422
+        else:
+            assert response.status_code == 202
+            assert response.json()["isbn_ean"] == normalized
+            url = response.headers["Location"]
+            assert client.get(url).json()["isbn_ean"] == normalized
+        client.delete(f"/profiles/{profile_id}")

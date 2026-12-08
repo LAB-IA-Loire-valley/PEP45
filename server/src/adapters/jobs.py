@@ -30,6 +30,7 @@ jobs = Table(
         "source_format", String(4), nullable=False, server_default=SourceFormat.DOCX
     ),
     Column("selected_pages", JSON(none_as_null=True)),
+    Column("isbn_ean", String(13)),
     Column("status", String(16), nullable=False),
     Column("created_at", Float(), nullable=False),
     Column("attempts", Integer(), nullable=False),
@@ -49,6 +50,7 @@ def _job(row: RowMapping) -> Job:
         selected_pages=tuple(row.selected_pages)
         if row.selected_pages is not None
         else None,
+        isbn_ean=row.isbn_ean,
         status=JobStatus(row.status),
         attempts=row.attempts,
         claim_id=row.claim_id,
@@ -68,6 +70,7 @@ class JobQueue:
         now: float,
         source_format: SourceFormat = SourceFormat.DOCX,
         selected_pages: tuple[int, ...] | None = None,
+        isbn_ean: str | None = None,
     ) -> None:
         with self.engine.begin() as connection:
             connection.execute(
@@ -76,6 +79,7 @@ class JobQueue:
                     profile_snapshot=profile.model_dump(mode="json"),
                     source_format=source_format,
                     selected_pages=selected_pages,
+                    isbn_ean=isbn_ean,
                     status=JobStatus.QUEUED,
                     created_at=now,
                     attempts=0,

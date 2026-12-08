@@ -12,6 +12,7 @@ from src.adapters.pdf_text import preview_pdf_page
 from src.adapters.word import DOCX_MEDIA_TYPE, DocumentTooLarge, InvalidDocument
 from src.api.adaptations import read_upload
 from src.api.profiles import Repository, require_profile
+from src.domain.book_reference import normalize_book_reference
 from src.domain.jobs import Job, JobStatus, SourceFormat
 from src.domain.pdf_pages import parse_page_selection
 
@@ -23,6 +24,7 @@ class JobView(BaseModel):
     status: JobStatus
     source_format: SourceFormat
     selected_pages: tuple[int, ...] | None = None
+    isbn_ean: str | None = None
     attempts: int
     error: str | None = None
     result_url: str | None = None
@@ -50,6 +52,7 @@ def create_adaptation_job(
     document: UploadFile,
     repository: Repository,
     pages: Annotated[str | None, Form(max_length=200)] = None,
+    isbn_ean: Annotated[str | None, Form(max_length=32)] = None,
 ) -> JobView:
     profile = require_profile(repository, profile_id)
     try:
@@ -68,6 +71,12 @@ def create_adaptation_job(
             selected_pages = parse_page_selection(pages)
         except ValueError as error:
             raise HTTPException(422, str(error)) from error
+    book_reference = None
+    if isbn_ean is not None:
+        try:
+            book_reference = normalize_book_reference(isbn_ean)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
     source = read_upload(document)
     job_id = uuid4()
     request.app.state.job_files.write_source(job_id, source, source_format)
@@ -77,6 +86,7 @@ def create_adaptation_job(
         now=time(),
         source_format=source_format,
         selected_pages=selected_pages,
+        isbn_ean=book_reference,
     )
     response.headers["Location"] = str(
         request.url_for("get_adaptation_job", job_id=job_id).path
@@ -87,6 +97,7 @@ def create_adaptation_job(
         attempts=0,
         source_format=source_format,
         selected_pages=selected_pages,
+        isbn_ean=book_reference,
     )
 
 
@@ -121,6 +132,7 @@ def get_adaptation_job(job_id: UUID, request: Request) -> JobView:
         status=job.status,
         source_format=job.source_format,
         selected_pages=job.selected_pages,
+        isbn_ean=job.isbn_ean,
         attempts=job.attempts,
         error=job.error,
         result_url=result_url,

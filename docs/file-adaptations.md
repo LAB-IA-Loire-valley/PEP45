@@ -24,6 +24,8 @@ Le worker et l’API utilisent la même variable `PEP45_DATABASE_URL` et le mêm
 - Consulter cette adresse pour connaître l’état (`queued`, `running`, `succeeded`, `failed`).
 - Télécharger le DOCX via `result_url` lorsque l’état vaut `succeeded`.
 
+Le champ facultatif `isbn_ean` associe une référence bibliographique au PDF ou au DOCX. La référence est normalisée, validée par son chiffre de contrôle et renvoyée avec l’état de la tâche. Aucune recherche dans un catalogue n’est effectuée.
+
 Les paramètres sont ceux enregistrés au dépôt de la tâche. Si le worker s’arrête en cours de traitement, la réservation expire après cinq minutes. Une tâche interrompue trois fois est signalée en échec. La conservation et la purge des fichiers seront définies avec les règles d’exploitation.
 
 ## PDF textuel
