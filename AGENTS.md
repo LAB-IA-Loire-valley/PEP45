@@ -41,4 +41,4 @@
 ## Documentation
 
 - Placer toute documentation supplémentaire dans `docs/`. Y consigner les décisions validées et les procédures qui doivent rester consultables.
-- Utiliser `docs/CDC/` comme source du besoin métier et `docs/profiles/` comme corpus d’exemples. Soumettre les écarts entre les deux au responsable.
+- Utiliser `docs/CDC/` comme source du besoin métier et `data/profiles/` comme corpus d’exemples local. Soumettre les écarts entre les deux au responsable.
