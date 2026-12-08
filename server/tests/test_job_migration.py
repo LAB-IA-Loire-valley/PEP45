@@ -1,0 +1,37 @@
+from uuid import uuid4
+
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import JSON, bindparam, text
+
+from src.adapters.database import build_engine
+from src.adapters.jobs import JobQueue
+from src.domain.jobs import SourceFormat
+from src.domain.profiles import Profile
+
+
+def test_migration_preserves_existing_docx_jobs(tmp_path, profile_settings):
+    database_url = f"sqlite:///{tmp_path / 'old.sqlite3'}"
+    config = Config("alembic.ini")
+    config.attributes["database_url"] = database_url
+    command.upgrade(config, "0002_adaptation_jobs")
+    engine = build_engine(database_url)
+    profile = Profile(id=uuid4(), **profile_settings)
+    job_id = uuid4()
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO adaptation_jobs "
+                "(id, profile_snapshot, status, created_at, attempts) "
+                "VALUES (:id, :profile, 'queued', 100, 0)"
+            ).bindparams(bindparam("profile", type_=JSON)),
+            {"id": job_id.hex, "profile": profile.model_dump(mode="json")},
+        )
+
+    command.upgrade(config, "head")
+    job = JobQueue(engine).claim(now=101, lease_seconds=10)
+    assert job is not None
+    assert job.id == job_id
+    assert job.source_format is SourceFormat.DOCX
+    assert job.profile == profile
+    engine.dispose()

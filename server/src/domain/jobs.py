@@ -12,10 +12,16 @@ class JobStatus(StrEnum):
     FAILED = "failed"
 
 
+class SourceFormat(StrEnum):
+    DOCX = "docx"
+    PDF = "pdf"
+
+
 @dataclass(frozen=True)
 class Job:
     id: UUID
     profile: Profile
+    source_format: SourceFormat
     status: JobStatus
     attempts: int
     claim_id: UUID | None
@@ -27,3 +33,4 @@ class Claim:
     id: UUID
     profile: Profile
     claim_id: UUID
+    source_format: SourceFormat

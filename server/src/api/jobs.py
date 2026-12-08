@@ -1,3 +1,4 @@
+from pathlib import PurePath
 from time import time
 from typing import Annotated
 from uuid import UUID, uuid4
@@ -8,9 +9,9 @@ from pydantic import BaseModel
 
 from src.adapters.jobs import JobQueue
 from src.adapters.word import DOCX_MEDIA_TYPE
-from src.api.adaptations import read_docx
+from src.api.adaptations import read_upload
 from src.api.profiles import Repository, require_profile
-from src.domain.jobs import Job, JobStatus
+from src.domain.jobs import Job, JobStatus, SourceFormat
 
 router = APIRouter(prefix="/adaptations/jobs", tags=["adaptations"])
 
@@ -18,6 +19,7 @@ router = APIRouter(prefix="/adaptations/jobs", tags=["adaptations"])
 class JobView(BaseModel):
     id: UUID
     status: JobStatus
+    source_format: SourceFormat
     attempts: int
     error: str | None = None
     result_url: str | None = None
@@ -39,14 +41,26 @@ def create_adaptation_job(
     repository: Repository,
 ) -> JobView:
     profile = require_profile(repository, profile_id)
-    source = read_docx(document)
+    try:
+        source_format = SourceFormat(
+            PurePath(document.filename or "").suffix.lower()[1:]
+        )
+    except ValueError as error:
+        raise HTTPException(
+            415, "Seuls les fichiers DOCX et PDF sont pris en charge."
+        ) from error
+    source = read_upload(document)
     job_id = uuid4()
-    request.app.state.job_files.write_source(job_id, source)
-    request.app.state.jobs.enqueue(job_id, profile, now=time())
+    request.app.state.job_files.write_source(job_id, source, source_format)
+    request.app.state.jobs.enqueue(
+        job_id, profile, now=time(), source_format=source_format
+    )
     response.headers["Location"] = str(
         request.url_for("get_adaptation_job", job_id=job_id).path
     )
-    return JobView(id=job_id, status=JobStatus.QUEUED, attempts=0)
+    return JobView(
+        id=job_id, status=JobStatus.QUEUED, attempts=0, source_format=source_format
+    )
 
 
 @router.get("/{job_id}")
@@ -60,6 +74,7 @@ def get_adaptation_job(job_id: UUID, request: Request) -> JobView:
     return JobView(
         id=job.id,
         status=job.status,
+        source_format=job.source_format,
         attempts=job.attempts,
         error=job.error,
         result_url=result_url,

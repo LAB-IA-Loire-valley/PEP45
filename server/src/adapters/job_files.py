@@ -3,20 +3,29 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from uuid import UUID
 
+from src.domain.jobs import SourceFormat
+
 
 class JobFiles:
     def __init__(self, root: Path | None = None) -> None:
         default = Path(__file__).resolve().parents[3] / "storage"
         self.root = root or Path(os.getenv("PEP45_STORAGE_DIR", str(default)))
 
-    def source_path(self, job_id: UUID) -> Path:
-        return self.root / str(job_id) / "source.docx"
+    def source_path(
+        self, job_id: UUID, source_format: SourceFormat = SourceFormat.DOCX
+    ) -> Path:
+        return self.root / str(job_id) / f"source.{source_format}"
 
     def result_path(self, job_id: UUID, claim_id: UUID) -> Path:
         return self.root / str(job_id) / f"{claim_id}.docx"
 
-    def write_source(self, job_id: UUID, content: bytes) -> None:
-        self._write(self.source_path(job_id), content)
+    def write_source(
+        self,
+        job_id: UUID,
+        content: bytes,
+        source_format: SourceFormat = SourceFormat.DOCX,
+    ) -> None:
+        self._write(self.source_path(job_id, source_format), content)
 
     def write_result(self, job_id: UUID, claim_id: UUID, content: bytes) -> None:
         self._write(self.result_path(job_id, claim_id), content)
