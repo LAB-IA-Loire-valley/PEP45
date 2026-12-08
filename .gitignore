@@ -1,0 +1,45 @@
+# Corpus PLANET, sources internes et archives
+/data/
+/archives/
+/docs/CDC/
+/docs/etudes/
+
+# Fichiers et configuration propres à une installation
+.env
+.env.*
+!.env.example
+!.env.*.example
+/.aws/
+/storage/
+/models/
+*.sqlite
+*.sqlite3
+*.sqlite3-*
+*.log
+
+# Dépendances et sorties du client
+node_modules/
+dist/
+coverage/
+.vite/
+.angular/cache/
+*.tsbuildinfo
+
+# Environnements et caches Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+
+# Fichiers du poste de travail
+.DS_Store
+Thumbs.db
+*:Zone.Identifier
+.idea/
+/.worktrees/
