@@ -125,3 +125,55 @@ def test_job_api_handles_simple_and_visual_pdfs(
             assert job["result_url"] is None
             assert "éléments visuels" in job["error"]
         client.delete(f"/profiles/{profile_id}")
+
+
+def test_preview_and_selected_pdf_pages_skip_an_unselected_visual_page(
+    job_app, profile_settings
+):
+    source = build_pdf(
+        b"10 10 m 30 30 l S",
+        b"BT /F1 14 Tf 50 350 Td (Page deux) Tj ET",
+        b"BT /F1 14 Tf 50 350 Td (Page trois) Tj ET",
+    )
+    with TestClient(job_app) as client:
+        profile_id = client.post("/profiles", json=profile_settings).json()["id"]
+        preview = client.post(
+            "/adaptations/jobs/pdf-preview",
+            data={"page": "2"},
+            files={"document": ("test.pdf", source)},
+        )
+        assert preview.status_code == 200
+        assert preview.json() == {
+            "page_count": 3,
+            "page": 2,
+            "text": "Page deux",
+            "limitation": None,
+        }
+        response = client.post(
+            "/adaptations/jobs",
+            data={"profile_id": profile_id, "pages": "3,2-3"},
+            files={"document": ("test.pdf", source)},
+        )
+        assert response.status_code == 202
+        assert response.json()["selected_pages"] == [2, 3]
+        assert process_next_job(job_app.state.jobs, job_app.state.job_files)
+        job = client.get(response.headers["Location"]).json()
+        assert job["selected_pages"] == [2, 3]
+        assert job["status"] == "succeeded"
+        result = client.get(job["result_url"])
+        doc = Document(BytesIO(result.content))
+        assert [p.text for p in doc.paragraphs] == ["Page deux", "Page trois"]
+        client.delete(f"/profiles/{profile_id}")
+
+
+@pytest.mark.parametrize("selection", ["0", "3-1", "1--2", "1-1000000000"])
+def test_job_api_rejects_invalid_page_selection(job_app, profile_settings, selection):
+    with TestClient(job_app) as client:
+        profile_id = client.post("/profiles", json=profile_settings).json()["id"]
+        response = client.post(
+            "/adaptations/jobs",
+            data={"profile_id": profile_id, "pages": selection},
+            files={"document": ("test.pdf", build_pdf(b""))},
+        )
+        assert response.status_code == 422
+        client.delete(f"/profiles/{profile_id}")

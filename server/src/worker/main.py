@@ -27,7 +27,8 @@ def process_next_job(
         formatter = WordFormatter()
         if claim.source_format is SourceFormat.PDF:
             output = formatter.format_text_pages(
-                extract_pdf_pages(source), claim.profile
+                extract_pdf_pages(source, selected_pages=claim.selected_pages),
+                claim.profile,
             )
         else:
             output = formatter.format(source, claim.profile)

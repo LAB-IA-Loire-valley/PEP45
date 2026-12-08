@@ -22,6 +22,7 @@ class Job:
     id: UUID
     profile: Profile
     source_format: SourceFormat
+    selected_pages: tuple[int, ...] | None
     status: JobStatus
     attempts: int
     claim_id: UUID | None
@@ -34,3 +35,4 @@ class Claim:
     profile: Profile
     claim_id: UUID
     source_format: SourceFormat
+    selected_pages: tuple[int, ...] | None

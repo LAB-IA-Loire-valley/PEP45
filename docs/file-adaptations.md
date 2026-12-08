@@ -28,4 +28,8 @@ Les paramètres sont ceux enregistrés au dépôt de la tâche. Si le worker s�
 
 ## PDF textuel
 
-Le parcours PDF produit un Word éditable à partir du texte extractible (30 pages et 10 Mio au maximum). Il reprend l’ordre fourni par le PDF et conserve un saut de page entre les pages sources. Vérifier la mise en page et l’ordre de lecture avant utilisation. Les scans, les PDF chiffrés et les éléments graphiques détectés entraînent un échec explicite. Les colonnes, tableaux, formules et styles source ne sont pas reconstruits par ce premier parcours.
+Le parcours PDF produit un Word éditable à partir du texte extractible. Le fichier est limité à 10 Mio, et jusqu’à 30 pages peuvent être traitées par demande. Le champ facultatif `pages` de `POST /adaptations/jobs` accepte une sélection comme `2,5-7` en numérotation physique à partir de 1. Les pages sont traitées dans l’ordre du PDF, sans doublons. Une page choisie hors du document est signalée par le worker.
+
+Pour prévisualiser le texte, envoyer le PDF et le numéro facultatif `page` à `POST /adaptations/jobs/pdf-preview`. La réponse indique le nombre de pages, un extrait du texte de la page ou une limite détectée. L’aperçu ne crée pas de tâche.
+
+Vérifier la mise en page et l’ordre de lecture avant utilisation. Une page scannée ou contenant des éléments graphiques détectés empêche le traitement si elle est sélectionnée. Les PDF chiffrés ne sont pas pris en charge. La conversion ne reconstruit pas les colonnes, tableaux, formules ou styles source.

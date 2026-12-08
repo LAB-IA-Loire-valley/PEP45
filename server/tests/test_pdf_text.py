@@ -40,3 +40,8 @@ def test_extract_pdf_preserves_page_order_and_renders_editable_word(profile_sett
 def test_rejects_pdf_outside_the_supported_text_subset(source, message):
     with pytest.raises(InvalidDocument, match=message):
         extract_pdf_pages(source)
+
+
+def test_out_of_bounds_page_is_reported():
+    with pytest.raises(InvalidDocument, match="page 3"):
+        extract_pdf_pages(build_pdf(b""), selected_pages=(3,))

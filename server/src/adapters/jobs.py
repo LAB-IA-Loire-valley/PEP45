@@ -29,6 +29,7 @@ jobs = Table(
     Column(
         "source_format", String(4), nullable=False, server_default=SourceFormat.DOCX
     ),
+    Column("selected_pages", JSON(none_as_null=True)),
     Column("status", String(16), nullable=False),
     Column("created_at", Float(), nullable=False),
     Column("attempts", Integer(), nullable=False),
@@ -45,6 +46,9 @@ def _job(row: RowMapping) -> Job:
         id=row.id,
         profile=Profile.model_validate(row.profile_snapshot),
         source_format=SourceFormat(row.source_format),
+        selected_pages=tuple(row.selected_pages)
+        if row.selected_pages is not None
+        else None,
         status=JobStatus(row.status),
         attempts=row.attempts,
         claim_id=row.claim_id,
@@ -63,6 +67,7 @@ class JobQueue:
         *,
         now: float,
         source_format: SourceFormat = SourceFormat.DOCX,
+        selected_pages: tuple[int, ...] | None = None,
     ) -> None:
         with self.engine.begin() as connection:
             connection.execute(
@@ -70,6 +75,7 @@ class JobQueue:
                     id=job_id,
                     profile_snapshot=profile.model_dump(mode="json"),
                     source_format=source_format,
+                    selected_pages=selected_pages,
                     status=JobStatus.QUEUED,
                     created_at=now,
                     attempts=0,
@@ -118,7 +124,12 @@ class JobQueue:
                         lease_until=now + lease_seconds,
                         attempts=jobs.c.attempts + 1,
                     )
-                    .returning(jobs.c.id, jobs.c.profile_snapshot, jobs.c.source_format)
+                    .returning(
+                        jobs.c.id,
+                        jobs.c.profile_snapshot,
+                        jobs.c.source_format,
+                        jobs.c.selected_pages,
+                    )
                 )
                 .mappings()
                 .one_or_none()
@@ -130,6 +141,9 @@ class JobQueue:
             profile=Profile.model_validate(row.profile_snapshot),
             claim_id=claim_id,
             source_format=SourceFormat(row.source_format),
+            selected_pages=tuple(row.selected_pages)
+            if row.selected_pages is not None
+            else None,
         )
 
     def finish(self, claim: Claim, *, error: str | None) -> bool:
