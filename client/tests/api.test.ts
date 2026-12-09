@@ -6,9 +6,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("client API", () => {
   it("uses the local proxy for profiles and job tracking", async () => {
-    const fetch = vi.fn(async (_url: string, _init?: RequestInit) =>
-      Response.json([]),
-    );
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json([]));
     vi.stubGlobal("fetch", fetch);
     await listProfiles();
     await fetchJob("job-1");
@@ -19,7 +17,7 @@ describe("client API", () => {
   });
 
   it("submits a multipart form with only provided fields", async () => {
-    const fetch = vi.fn(async (_url: string, _init?: RequestInit) =>
+    const fetch = vi.fn<typeof globalThis.fetch>(async () =>
       Response.json({ id: "job-1" }, { status: 202 }),
     );
     vi.stubGlobal("fetch", fetch);
