@@ -1,0 +1,35 @@
+import os
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from uuid import UUID
+
+
+class JobFiles:
+    def __init__(self, root: Path | None = None) -> None:
+        default = Path(__file__).resolve().parents[3] / "storage"
+        self.root = root or Path(os.getenv("PEP45_STORAGE_DIR", str(default)))
+
+    def source_path(self, job_id: UUID) -> Path:
+        return self.root / str(job_id) / "source.docx"
+
+    def result_path(self, job_id: UUID, claim_id: UUID) -> Path:
+        return self.root / str(job_id) / f"{claim_id}.docx"
+
+    def write_source(self, job_id: UUID, content: bytes) -> None:
+        self._write(self.source_path(job_id), content)
+
+    def write_result(self, job_id: UUID, claim_id: UUID, content: bytes) -> None:
+        self._write(self.result_path(job_id, claim_id), content)
+
+    @staticmethod
+    def _write(path: Path, content: bytes) -> None:
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        temporary_path = None
+        try:
+            with NamedTemporaryFile(dir=path.parent, delete=False) as temporary:
+                temporary_path = Path(temporary.name)
+                temporary.write(content)
+            temporary_path.replace(path)
+        finally:
+            if temporary_path is not None:
+                temporary_path.unlink(missing_ok=True)

@@ -1,0 +1,133 @@
+from uuid import UUID, uuid4
+
+from sqlalchemy import (
+    JSON,
+    Column,
+    Float,
+    Index,
+    Integer,
+    String,
+    Table,
+    Uuid,
+    and_,
+    insert,
+    or_,
+    select,
+    update,
+)
+from sqlalchemy.engine import Engine, RowMapping
+
+from src.adapters.database import metadata
+from src.domain.jobs import Claim, Job, JobStatus
+from src.domain.profiles import Profile
+
+jobs = Table(
+    "adaptation_jobs",
+    metadata,
+    Column("id", Uuid(), primary_key=True),
+    Column("profile_snapshot", JSON(), nullable=False),
+    Column("status", String(16), nullable=False),
+    Column("created_at", Float(), nullable=False),
+    Column("attempts", Integer(), nullable=False),
+    Column("claim_id", Uuid()),
+    Column("lease_until", Float()),
+    Column("error", String(240)),
+    Index("ix_adaptation_jobs_pending", "status", "created_at"),
+)
+MAX_ATTEMPTS = 3
+
+
+def _job(row: RowMapping) -> Job:
+    return Job(
+        id=row.id,
+        profile=Profile.model_validate(row.profile_snapshot),
+        status=JobStatus(row.status),
+        attempts=row.attempts,
+        claim_id=row.claim_id,
+        error=row.error,
+    )
+
+
+class JobQueue:
+    def __init__(self, engine: Engine) -> None:
+        self.engine = engine
+
+    def enqueue(self, job_id: UUID, profile: Profile, *, now: float) -> None:
+        with self.engine.begin() as connection:
+            connection.execute(
+                insert(jobs).values(
+                    id=job_id,
+                    profile_snapshot=profile.model_dump(mode="json"),
+                    status=JobStatus.QUEUED,
+                    created_at=now,
+                    attempts=0,
+                )
+            )
+
+    def get(self, job_id: UUID) -> Job | None:
+        statement = select(jobs).where(jobs.c.id == job_id)
+        with self.engine.connect() as connection:
+            row = connection.execute(statement).mappings().one_or_none()
+        return _job(row) if row is not None else None
+
+    def claim(self, *, now: float, lease_seconds: float) -> Claim | None:
+        expired = and_(jobs.c.status == JobStatus.RUNNING, jobs.c.lease_until <= now)
+        available = or_(
+            jobs.c.status == JobStatus.QUEUED,
+            and_(expired, jobs.c.attempts < MAX_ATTEMPTS),
+        )
+        candidate = (
+            select(jobs.c.id)
+            .where(available)
+            .order_by(jobs.c.created_at, jobs.c.id)
+            .limit(1)
+            .with_for_update(skip_locked=True)
+            .scalar_subquery()
+        )
+        claim_id = uuid4()
+        with self.engine.begin() as connection:
+            connection.execute(
+                update(jobs)
+                .where(expired, jobs.c.attempts >= MAX_ATTEMPTS)
+                .values(
+                    status=JobStatus.FAILED,
+                    lease_until=None,
+                    claim_id=None,
+                    error="Le traitement a été interrompu trop de fois.",
+                )
+            )
+            row = (
+                connection.execute(
+                    update(jobs)
+                    .where(jobs.c.id == candidate, available)
+                    .values(
+                        status=JobStatus.RUNNING,
+                        claim_id=claim_id,
+                        lease_until=now + lease_seconds,
+                        attempts=jobs.c.attempts + 1,
+                    )
+                    .returning(jobs.c.id, jobs.c.profile_snapshot)
+                )
+                .mappings()
+                .one_or_none()
+            )
+        if row is None:
+            return None
+        return Claim(row.id, Profile.model_validate(row.profile_snapshot), claim_id)
+
+    def finish(self, claim: Claim, *, error: str | None) -> bool:
+        with self.engine.begin() as connection:
+            result = connection.execute(
+                update(jobs)
+                .where(
+                    jobs.c.id == claim.id,
+                    jobs.c.status == JobStatus.RUNNING,
+                    jobs.c.claim_id == claim.claim_id,
+                )
+                .values(
+                    status=JobStatus.SUCCEEDED if error is None else JobStatus.FAILED,
+                    error=error,
+                    lease_until=None,
+                )
+            )
+        return result.rowcount == 1

@@ -35,6 +35,7 @@
 - `main` contient les versions stables. `dev` est la branche d’intégration. Créer les branches de travail depuis `dev` : `feature/<nom>`, `fix/<nom>`, `chore/<nom>` ou `docs/<nom>`.
 - Ouvrir les demandes de fusion des branches de travail vers `dev`. Intégrer `dev` dans `main` pour une version validée, après réussite de la CI.
 - Écrire des commits ciblés au format Conventional Commits : `feat: ...`, `fix: ...`, `chore: ...`, `docs: ...`, `test: ...` ou `ci: ...`.
+- Découper chaque issue en étapes vérifiables. Regrouper le code et les tests d’une seule étape par commit, citer l’issue et l’étape dans le message et signaler l’avancement dans l’issue.
 - Avant tout commit ou push, présenter un compte rendu court : ce qui a changé, les vérifications et leurs résultats, et les limites éventuelles. Attendre la validation explicite du responsable sur ces changements.
 - Après validation, l’agent effectue lui-même le commit et le push des changements approuvés sur la branche prévue. Toute fusion requiert l’accord du responsable.
 

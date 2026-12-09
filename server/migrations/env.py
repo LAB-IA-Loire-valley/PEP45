@@ -1,6 +1,7 @@
 from alembic import context
 
 from src.adapters.database import build_engine
+from src.adapters.jobs import jobs as jobs
 from src.adapters.profiles import profiles_table
 
 engine = build_engine(context.config.attributes.get("database_url"))
