@@ -5,18 +5,31 @@ import {
   updateProfile,
   type Profile,
   type ProfileSettings,
+  type TypographySettings,
 } from "./api";
 import { messageFrom } from "./useJobTracking";
 
-interface Props {
-  profile: Profile | null;
-  onSaved: (profile: Profile) => void;
-  onDismiss: () => void;
-}
+type Props = { onDismiss: () => void } & (
+  | {
+      mode?: "profile";
+      profile: Profile | null;
+      onSaved: (profile: Profile) => void;
+    }
+  | {
+      mode: "temporary";
+      typography: TypographySettings;
+      onApply: (typography: TypographySettings) => void;
+    }
+);
 
-export function ProfileEditor({ profile, onSaved, onDismiss }: Props) {
+export function ProfileEditor(props: Props) {
+  const { onDismiss } = props;
+  const temporary = props.mode === "temporary";
+  const profile = temporary ? null : props.profile;
+  const typography = temporary ? props.typography : profile;
   const dialog = useRef<HTMLDialogElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
+  const fontInput = useRef<HTMLSelectElement>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -24,7 +37,7 @@ export function ProfileEditor({ profile, onSaved, onDismiss }: Props) {
     const element = dialog.current;
     if (!element) return;
     element.showModal();
-    nameInput.current?.focus();
+    (nameInput.current ?? fontInput.current)?.focus();
     return () => element.close();
   }, []);
 
@@ -32,13 +45,20 @@ export function ProfileEditor({ profile, onSaved, onDismiss }: Props) {
     event.preventDefault();
     if (saving) return;
     const form = new FormData(event.currentTarget);
-    const settings: ProfileSettings = {
-      name: String(form.get("name") ?? "").trim(),
-      author: String(form.get("author") ?? "").trim() || null,
+    const formatting: TypographySettings = {
       font: String(form.get("font")),
       font_size: Number(form.get("font_size")),
       line_spacing: Number(form.get("line_spacing")),
       bold: form.has("bold"),
+    };
+    if (props.mode === "temporary") {
+      props.onApply(formatting);
+      return;
+    }
+    const settings: ProfileSettings = {
+      ...formatting,
+      name: String(form.get("name") ?? "").trim(),
+      author: String(form.get("author") ?? "").trim() || null,
     };
     if (!settings.name) {
       setError("Indiquez un nom de profil.");
@@ -52,7 +72,7 @@ export function ProfileEditor({ profile, onSaved, onDismiss }: Props) {
       const saved = profile
         ? await updateProfile(profile.id, settings)
         : await createProfile(settings);
-      onSaved(saved);
+      props.onSaved(saved);
     } catch (failure) {
       setError(messageFrom(failure));
       setSaving(false);
@@ -71,38 +91,53 @@ export function ProfileEditor({ profile, onSaved, onDismiss }: Props) {
     >
       <form onSubmit={submit}>
         <h2 id="profile-editor-title">
-          {profile ? "Modifier le profil" : "Créer un profil"}
+          {temporary
+            ? "Ajuster pour ce document"
+            : profile
+              ? "Modifier le profil"
+              : "Créer un profil"}
         </h2>
+        {temporary && (
+          <p className="field-hint">
+            Ces réglages s’appliquent à cette adaptation. Le profil enregistré
+            est conservé.
+          </p>
+        )}
         <fieldset disabled={saving}>
-          <div className="field">
-            <label htmlFor="edit-profile-name">Nom du profil</label>
-            <input
-              id="edit-profile-name"
-              name="name"
-              ref={nameInput}
-              defaultValue={profile?.name}
-              required
-              maxLength={120}
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="edit-profile-author">
-              Auteur du profil <span className="optional">Facultatif</span>
-            </label>
-            <input
-              id="edit-profile-author"
-              name="author"
-              defaultValue={profile?.author ?? ""}
-              maxLength={120}
-            />
-          </div>
+          {!temporary && (
+            <>
+              <div className="field">
+                <label htmlFor="edit-profile-name">Nom du profil</label>
+                <input
+                  id="edit-profile-name"
+                  name="name"
+                  ref={nameInput}
+                  defaultValue={profile?.name}
+                  required
+                  maxLength={120}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="edit-profile-author">
+                  Auteur du profil <span className="optional">Facultatif</span>
+                </label>
+                <input
+                  id="edit-profile-author"
+                  name="author"
+                  defaultValue={profile?.author ?? ""}
+                  maxLength={120}
+                />
+              </div>
+            </>
+          )}
           <div className="profile-typography">
             <div className="field">
               <label htmlFor="edit-profile-font">Police</label>
               <select
                 id="edit-profile-font"
                 name="font"
-                defaultValue={profile?.font ?? "Arial"}
+                ref={fontInput}
+                defaultValue={typography?.font ?? "Arial"}
               >
                 <option>Arial</option>
                 <option>Luciole</option>
@@ -119,7 +154,7 @@ export function ProfileEditor({ profile, onSaved, onDismiss }: Props) {
                 max={36}
                 step={1}
                 required
-                defaultValue={profile?.font_size ?? 18}
+                defaultValue={typography?.font_size ?? 18}
               />
             </div>
             <div className="field">
@@ -127,7 +162,7 @@ export function ProfileEditor({ profile, onSaved, onDismiss }: Props) {
               <select
                 id="edit-profile-spacing"
                 name="line_spacing"
-                defaultValue={profile?.line_spacing ?? 1.5}
+                defaultValue={typography?.line_spacing ?? 1.5}
               >
                 <option value="1">1</option>
                 <option value="1.5">1,5</option>
@@ -139,7 +174,7 @@ export function ProfileEditor({ profile, onSaved, onDismiss }: Props) {
             <input
               type="checkbox"
               name="bold"
-              defaultChecked={profile?.bold ?? false}
+              defaultChecked={typography?.bold ?? false}
             />
             Mettre en gras
           </label>
@@ -159,7 +194,11 @@ export function ProfileEditor({ profile, onSaved, onDismiss }: Props) {
             Annuler
           </button>
           <button type="submit" className="primary-button" disabled={saving}>
-            {saving ? "Enregistrement…" : "Enregistrer le profil"}
+            {temporary
+              ? "Appliquer à ce document"
+              : saving
+                ? "Enregistrement…"
+                : "Enregistrer le profil"}
           </button>
         </div>
       </form>

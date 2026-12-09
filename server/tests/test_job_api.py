@@ -1,5 +1,6 @@
+import json
 from io import BytesIO
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from docx import Document
@@ -89,6 +90,60 @@ def test_two_uploads_create_independent_jobs(job_app, profile_settings):
         statuses = sorted(client.get(url).json()["status"] for url in urls)
         assert statuses == ["queued", "succeeded"]
         assert client.get(f"/profiles/{profile_id}").status_code == 200
+        client.delete(f"/profiles/{profile_id}")
+
+
+def test_job_uses_a_temporary_profile_without_updating_the_saved_profile(
+    job_app, profile_settings
+):
+    with TestClient(job_app) as client:
+        profile_id = client.post("/profiles", json=profile_settings).json()["id"]
+        response = client.post(
+            "/adaptations/jobs",
+            data={
+                "profile_id": profile_id,
+                "profile_overrides": json.dumps({"font_size": 24, "bold": False}),
+            },
+            files={"document": ("test.docx", _docx())},
+        )
+        assert response.status_code == 202
+        job_id = UUID(response.json()["id"])
+        snapshot = job_app.state.jobs.get(job_id).profile
+        assert snapshot.font_size == 24
+        assert snapshot.bold is False
+        assert snapshot.font == profile_settings["font"]
+        assert process_next_job(job_app.state.jobs, job_app.state.job_files)
+        job = client.get(response.headers["Location"]).json()
+        output = Document(BytesIO(client.get(job["result_url"]).content))
+        assert output.paragraphs[0].runs[0].font.size.pt == 24
+        assert output.paragraphs[0].runs[0].bold is None
+        saved = client.get(f"/profiles/{profile_id}").json()
+        assert saved["font_size"] == profile_settings["font_size"]
+        assert saved["bold"] is True
+        client.delete(f"/profiles/{profile_id}")
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        '{"name":"ne pas modifier"}',
+        '{"font_size":40}',
+        '{"bold":null}',
+        '{"line_spacing":true}',
+        "no json",
+    ],
+)
+def test_job_rejects_invalid_temporary_profile_settings(
+    job_app, profile_settings, overrides
+):
+    with TestClient(job_app) as client:
+        profile_id = client.post("/profiles", json=profile_settings).json()["id"]
+        response = client.post(
+            "/adaptations/jobs",
+            data={"profile_id": profile_id, "profile_overrides": overrides},
+            files={"document": ("test.docx", _docx())},
+        )
+        assert response.status_code == 422
         client.delete(f"/profiles/{profile_id}")
 
 
