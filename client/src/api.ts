@@ -1,6 +1,7 @@
 export interface Profile {
   id: string;
   name: string;
+  author: string | null;
   font: string;
   font_size: number;
   line_spacing: number;

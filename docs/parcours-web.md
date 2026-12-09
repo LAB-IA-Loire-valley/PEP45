@@ -23,6 +23,8 @@ Le premier écran couvre l’issue #33. Il utilise React, TypeScript et Vite et 
 
 Le parcours local couvre une adaptation à la fois dans un onglet. La création et l’édition des profils restent accessibles par l’API. Les comptes et la gestion des droits ne sont pas encore implémentés. Utiliser uniquement des documents synthétiques pour la recette.
 
+Un profil possède un `name` et peut indiquer son auteur via `author`. Par exemple, ajouter `"author": "Camille Dupont"` au JSON de création du profil. L’auteur distingue les profils dans la liste et s’affiche sous le sélecteur. Les profils existants gardent leur nom et affichent « Auteur non renseigné » si le champ est absent.
+
 ## Vérifier le client
 
 Depuis `client/`, exécuter `npm run format:check`, `npm run lint`, `npm test` et `npm run build`. GitHub Actions relance ces vérifications sur les changements du client.

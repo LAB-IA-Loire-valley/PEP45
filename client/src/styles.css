@@ -225,6 +225,18 @@ fieldset {
   font-size: 0.83rem;
 }
 .profile-summary {
+  overflow-wrap: anywhere;
+}
+.profile-summary p:first-child {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+}
+.profile-summary strong {
+  color: var(--ink);
+}
+.profile-format {
   color: #49359b;
 }
 input:not([type="file"]),

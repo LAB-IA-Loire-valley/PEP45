@@ -10,6 +10,12 @@ class ProfileSettings(BaseModel):
     name: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)
     ]
+    author: (
+        Annotated[
+            str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)
+        ]
+        | None
+    ) = None
     font: Literal["Arial", "Luciole", "Verdana"]
     font_size: Annotated[int, Field(strict=True, ge=14, le=36)]
     bold: Annotated[bool, Field(strict=True)]

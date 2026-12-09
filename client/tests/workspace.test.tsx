@@ -16,6 +16,7 @@ vi.mock("../src/api", async (importOriginal) => ({
 const profile = {
   id: "profile-1",
   name: "Lecture confort",
+  author: "Camille Dupont",
   font: "Luciole",
   font_size: 22,
   line_spacing: 1.5,
@@ -39,6 +40,23 @@ beforeEach(() => {
   vi.mocked(api.listProfiles).mockResolvedValue([profile]);
 });
 afterEach(cleanup);
+
+it("shows the profile name and author, and handles profiles with no author", async () => {
+  vi.mocked(api.listProfiles).mockResolvedValue([
+    profile,
+    { ...profile, id: "ancien", name: "Profil ancien", author: null },
+  ]);
+  const user = userEvent.setup();
+  render(<Workspace />);
+  const select = screen.getByLabelText(/profil d’adaptation/i);
+  await screen.findByRole("option", {
+    name: /lecture confort.*camille dupont/i,
+  });
+  await user.selectOptions(select, profile.id);
+  expect(screen.getByText("Auteur : Camille Dupont")).toBeTruthy();
+  await user.selectOptions(select, "ancien");
+  expect(screen.getByText("Auteur non renseigné")).toBeTruthy();
+});
 
 it("prepares a PDF and offers the Word download after successful processing", async () => {
   vi.mocked(api.previewPdf).mockResolvedValue({

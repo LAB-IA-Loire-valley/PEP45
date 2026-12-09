@@ -216,6 +216,9 @@ export function Workspace() {
                     id="profile"
                     value={profileId}
                     disabled={!profiles.items.length}
+                    aria-describedby={
+                      activeProfile ? "profile-summary" : undefined
+                    }
                     onChange={(event) => setProfileId(event.target.value)}
                   >
                     <option value="">
@@ -226,15 +229,26 @@ export function Workspace() {
                     {profiles.items.map((profile) => (
                       <option key={profile.id} value={profile.id}>
                         {profile.name}
+                        {profile.author ? ` — ${profile.author}` : ""}
                       </option>
                     ))}
                   </select>
                   {activeProfile && (
-                    <p className="profile-summary">
-                      {activeProfile.font} · {activeProfile.font_size} pt ·
-                      Interligne {number.format(activeProfile.line_spacing)}
-                      {activeProfile.bold ? " · Gras" : ""}
-                    </p>
+                    <div className="profile-summary" id="profile-summary">
+                      <p>
+                        <strong>{activeProfile.name}</strong>
+                        <span>
+                          {activeProfile.author
+                            ? `Auteur : ${activeProfile.author}`
+                            : "Auteur non renseigné"}
+                        </span>
+                      </p>
+                      <p className="profile-format">
+                        {activeProfile.font} · {activeProfile.font_size} pt ·
+                        Interligne {number.format(activeProfile.line_spacing)}
+                        {activeProfile.bold ? " · Gras" : ""}
+                      </p>
+                    </div>
                   )}
                   {profiles.error && (
                     <div className="field-message" role="alert">
