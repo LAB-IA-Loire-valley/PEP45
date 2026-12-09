@@ -17,13 +17,17 @@ Le premier écran couvre l’issue #33. Il utilise React, TypeScript et Vite et 
    npm run dev
    ```
 
-3. Ouvrir `http://127.0.0.1:5173`. Choisir un profil existant et déposer un fichier. Le [cas de recette OCR](recette-ocr.md) fournit un PDF hybride synthétique ainsi qu’un exemple pour créer un profil si la base est vide.
+3. Ouvrir `http://127.0.0.1:5173`. Choisir un profil existant ou cliquer sur **Créer un profil**. Le [cas de recette OCR](recette-ocr.md) fournit un PDF hybride synthétique à déposer.
 4. Pour un PDF, vérifier l’aperçu si nécessaire, puis saisir les pages à traiter ou laisser le champ vide. Lancer l’adaptation et attendre « Word prêt à télécharger ».
 5. Télécharger le Word et relire le résultat. Un rechargement dans le même onglet reprend le suivi de la dernière tâche.
 
-Le parcours local couvre une adaptation à la fois dans un onglet. La création et l’édition des profils restent accessibles par l’API. Les comptes et la gestion des droits ne sont pas encore implémentés. Utiliser uniquement des documents synthétiques pour la recette.
+Le parcours local couvre une adaptation à la fois par onglet. Le prototype fonctionne sans comptes ni gestion des droits. Utiliser des documents synthétiques pour la recette locale.
 
-Un profil possède un `name` et peut indiquer son auteur via `author`. Par exemple, ajouter `"author": "Camille Dupont"` au JSON de création du profil. L’auteur distingue les profils dans la liste et s’affiche sous le sélecteur. Les profils existants gardent leur nom et affichent « Auteur non renseigné » si le champ est absent.
+## Profils
+
+**Créer un profil** permet de saisir son nom, son auteur facultatif, la police, la taille, l’interligne et le gras. Le profil est sélectionné après enregistrement. **Modifier le profil** enregistre les changements dans le profil partagé. Les tâches déjà déposées gardent la copie des réglages utilisée au lancement. Les réglages ponctuels propres à un document sont suivis dans l’issue #12.
+
+L’éditeur expose les réglages réellement appliqués. La mise en page, les couleurs de repérage, les aides à la lecture, les changements de consigne et la reconstruction des tableaux ou figures seront ajoutés aux profils au fur et à mesure que le moteur sait les appliquer.
 
 ## Vérifier le client
 

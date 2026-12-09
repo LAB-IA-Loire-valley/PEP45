@@ -8,6 +8,8 @@ export interface Profile {
   bold: boolean;
 }
 
+export type ProfileSettings = Omit<Profile, "id">;
+
 export type JobStatus = "queued" | "running" | "succeeded" | "failed";
 
 export interface AdaptationJob {
@@ -63,6 +65,25 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export function listProfiles(signal?: AbortSignal): Promise<Profile[]> {
   return request("/profiles", { signal });
+}
+
+export function createProfile(settings: ProfileSettings): Promise<Profile> {
+  return request("/profiles", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(settings),
+  });
+}
+
+export function updateProfile(
+  id: string,
+  settings: ProfileSettings,
+): Promise<Profile> {
+  return request(`/profiles/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(settings),
+  });
 }
 
 export function createJob(input: CreateJobInput): Promise<AdaptationJob> {

@@ -8,6 +8,7 @@ import {
   type PdfPreview,
   type Profile,
 } from "./api";
+import { ProfileEditor } from "./ProfileEditor";
 import { messageFrom, useJobTracking } from "./useJobTracking";
 
 type Profiles = { items: Profile[]; loading: boolean; error: string };
@@ -35,6 +36,10 @@ export function Workspace() {
   });
   const [profileRefresh, setProfileRefresh] = useState(0);
   const [profileId, setProfileId] = useState("");
+  const [profileEditor, setProfileEditor] = useState<"new" | Profile | null>(
+    null,
+  );
+  const [profileNotice, setProfileNotice] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [dragging, setDragging] = useState(false);
   const [pages, setPages] = useState("");
@@ -86,6 +91,19 @@ export function Workspace() {
   }, [profileRefresh]);
 
   useEffect(() => () => previewRequest.current?.abort(), []);
+
+  function applySavedProfile(saved: Profile) {
+    setProfiles((previous) => ({
+      ...previous,
+      items: [
+        ...previous.items.filter((item) => item.id !== saved.id),
+        saved,
+      ].sort((left, right) => left.name.localeCompare(right.name, "fr")),
+    }));
+    setProfileId(saved.id);
+    setProfileNotice("Profil enregistré.");
+    setProfileEditor(null);
+  }
 
   function clearPreview() {
     previewRequest.current?.abort();
@@ -219,7 +237,10 @@ export function Workspace() {
                     aria-describedby={
                       activeProfile ? "profile-summary" : undefined
                     }
-                    onChange={(event) => setProfileId(event.target.value)}
+                    onChange={(event) => {
+                      setProfileId(event.target.value);
+                      setProfileNotice("");
+                    }}
                   >
                     <option value="">
                       {profiles.loading
@@ -268,14 +289,38 @@ export function Workspace() {
                   {!profiles.loading &&
                     !profiles.error &&
                     profiles.items.length === 0 && (
-                      <p className="field-hint">
-                        Aucun profil disponible.{" "}
-                        <a href="/api/docs" target="_blank" rel="noreferrer">
-                          Ouvrir l’API pour en créer un
-                        </a>
-                        , puis recharger cette page.
-                      </p>
+                      <p className="field-hint">Aucun profil disponible.</p>
                     )}
+                  <div className="profile-actions">
+                    <button
+                      className="secondary-button"
+                      type="button"
+                      disabled={profiles.loading}
+                      onClick={() => {
+                        setProfileNotice("");
+                        setProfileEditor("new");
+                      }}
+                    >
+                      Créer un profil
+                    </button>
+                    {activeProfile && (
+                      <button
+                        className="text-button"
+                        type="button"
+                        onClick={() => {
+                          setProfileNotice("");
+                          setProfileEditor(activeProfile);
+                        }}
+                      >
+                        Modifier le profil
+                      </button>
+                    )}
+                  </div>
+                  {profileNotice && (
+                    <p className="profile-notice" role="status">
+                      {profileNotice}
+                    </p>
+                  )}
                 </div>
 
                 <div className="field">
@@ -468,6 +513,13 @@ export function Workspace() {
           </section>
         </div>
       </main>
+      {profileEditor && (
+        <ProfileEditor
+          profile={profileEditor === "new" ? null : profileEditor}
+          onSaved={applySavedProfile}
+          onDismiss={() => setProfileEditor(null)}
+        />
+      )}
     </>
   );
 }
