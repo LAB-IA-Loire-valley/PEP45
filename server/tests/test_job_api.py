@@ -3,13 +3,16 @@ from uuid import uuid4
 
 import pytest
 from docx import Document
+from docx.enum.text import WD_COLOR_INDEX
 from fastapi.testclient import TestClient
+from ocr_samples import build_scan
 from pdf_samples import build_pdf
 from sqlalchemy import delete
 
 from src.adapters.database import build_engine
 from src.adapters.jobs import jobs
 from src.api.main import create_app
+from src.domain.ocr import OcrPage, OcrWord
 from src.worker.main import process_next_job
 
 
@@ -125,3 +128,135 @@ def test_job_api_handles_simple_and_visual_pdfs(
             assert job["result_url"] is None
             assert "éléments visuels" in job["error"]
         client.delete(f"/profiles/{profile_id}")
+
+
+def test_preview_and_selected_pdf_pages_skip_an_unselected_visual_page(
+    job_app, profile_settings
+):
+    source = build_pdf(
+        b"10 10 m 30 30 l S",
+        b"BT /F1 14 Tf 50 350 Td (Page deux) Tj ET",
+        b"BT /F1 14 Tf 50 350 Td (Page trois) Tj ET",
+    )
+    with TestClient(job_app) as client:
+        profile_id = client.post("/profiles", json=profile_settings).json()["id"]
+        preview = client.post(
+            "/adaptations/jobs/pdf-preview",
+            data={"page": "2"},
+            files={"document": ("test.pdf", source)},
+        )
+        assert preview.status_code == 200
+        assert preview.json() == {
+            "page_count": 3,
+            "page": 2,
+            "text": "Page deux",
+            "limitation": None,
+        }
+        response = client.post(
+            "/adaptations/jobs",
+            data={"profile_id": profile_id, "pages": "3,2-3"},
+            files={"document": ("test.pdf", source)},
+        )
+        assert response.status_code == 202
+        assert response.json()["selected_pages"] == [2, 3]
+        assert process_next_job(job_app.state.jobs, job_app.state.job_files)
+        job = client.get(response.headers["Location"]).json()
+        assert job["selected_pages"] == [2, 3]
+        assert job["status"] == "succeeded"
+        result = client.get(job["result_url"])
+        doc = Document(BytesIO(result.content))
+        assert [p.text for p in doc.paragraphs] == ["Page deux", "Page trois"]
+        client.delete(f"/profiles/{profile_id}")
+
+
+@pytest.mark.parametrize("selection", ["0", "3-1", "1--2", "1-1000000000"])
+def test_job_api_rejects_invalid_page_selection(job_app, profile_settings, selection):
+    with TestClient(job_app) as client:
+        profile_id = client.post("/profiles", json=profile_settings).json()["id"]
+        response = client.post(
+            "/adaptations/jobs",
+            data={"profile_id": profile_id, "pages": selection},
+            files={"document": ("test.pdf", build_pdf(b""))},
+        )
+        assert response.status_code == 422
+        client.delete(f"/profiles/{profile_id}")
+
+
+@pytest.mark.parametrize(
+    "submitted,normalized",
+    [
+        ("978-0-000-00000-2", "9780000000002"),
+        ("0 8044 2957 x", "080442957X"),
+        ("96385074", "96385074"),
+        ("9780000000003", None),
+        ("bad reference", None),
+    ],
+)
+def test_job_api_validates_and_persists_book_reference(
+    job_app, profile_settings, submitted, normalized
+):
+    with TestClient(job_app) as client:
+        profile_id = client.post("/profiles", json=profile_settings).json()["id"]
+        response = client.post(
+            "/adaptations/jobs",
+            data={"profile_id": profile_id, "isbn_ean": submitted},
+            files={"document": ("test.docx", _docx())},
+        )
+        if normalized is None:
+            assert response.status_code == 422
+        else:
+            assert response.status_code == 202
+            assert response.json()["isbn_ean"] == normalized
+            url = response.headers["Location"]
+            assert client.get(url).json()["isbn_ean"] == normalized
+        client.delete(f"/profiles/{profile_id}")
+
+
+def test_hybrid_pdf_recovers_the_scanned_exercise_once(
+    job_app, profile_settings, tesseract_available
+):
+    with TestClient(job_app) as client:
+        profile = client.post("/profiles", json=profile_settings).json()
+        response = client.post(
+            "/adaptations/jobs",
+            data={"profile_id": profile["id"]},
+            files={"document": ("hybride.pdf", build_scan(hybrid=True))},
+        )
+        assert response.status_code == 202
+        assert process_next_job(job_app.state.jobs, job_app.state.job_files)
+        job = client.get(response.headers["Location"]).json()
+        assert job["status"] == "succeeded", job["error"]
+        result = client.get(job["result_url"])
+        output = Document(BytesIO(result.content))
+        text = "\n".join(p.text for p in output.paragraphs)
+        assert text.count("Exercice de lecture") == 1
+        assert "Complète la phrase." in text
+        assert "OCR" in text
+        assert "Le chat dort." in text
+        client.delete(f"/profiles/{profile['id']}")
+
+
+def test_uncertain_ocr_words_are_highlighted_in_the_word_export(
+    job_app, profile_settings, monkeypatch
+):
+    def recognize(_source, number):
+        return OcrPage(number, ((OcrWord("Texte", False), OcrWord("incertain", True)),))
+
+    monkeypatch.setattr("src.worker.main.recognize_pdf_page", recognize)
+    with TestClient(job_app) as client:
+        profile = client.post("/profiles", json=profile_settings).json()
+        response = client.post(
+            "/adaptations/jobs",
+            data={"profile_id": profile["id"]},
+            files={"document": ("test.pdf", build_scan())},
+        )
+        assert process_next_job(job_app.state.jobs, job_app.state.job_files)
+        job = client.get(response.headers["Location"]).json()
+        assert job["status"] == "succeeded"
+        output = Document(BytesIO(client.get(job["result_url"]).content))
+        runs = [run for p in output.paragraphs for run in p.runs]
+        uncertain = next(run for run in runs if run.text == "incertain")
+        known = next(run for run in runs if run.text == "Texte")
+        assert uncertain.font.highlight_color is WD_COLOR_INDEX.YELLOW
+        assert known.font.highlight_color is None
+        client.delete(f"/profiles/{profile['id']}")

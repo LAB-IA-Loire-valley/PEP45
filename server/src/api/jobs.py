@@ -8,10 +8,13 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from src.adapters.jobs import JobQueue
-from src.adapters.word import DOCX_MEDIA_TYPE
+from src.adapters.pdf_text import preview_pdf_page
+from src.adapters.word import DOCX_MEDIA_TYPE, DocumentTooLarge, InvalidDocument
 from src.api.adaptations import read_upload
 from src.api.profiles import Repository, require_profile
+from src.domain.book_reference import normalize_book_reference
 from src.domain.jobs import Job, JobStatus, SourceFormat
+from src.domain.pdf_pages import parse_page_selection
 
 router = APIRouter(prefix="/adaptations/jobs", tags=["adaptations"])
 
@@ -20,9 +23,18 @@ class JobView(BaseModel):
     id: UUID
     status: JobStatus
     source_format: SourceFormat
+    selected_pages: tuple[int, ...] | None = None
+    isbn_ean: str | None = None
     attempts: int
     error: str | None = None
     result_url: str | None = None
+
+
+class PdfPreview(BaseModel):
+    page_count: int
+    page: int
+    text: str | None
+    limitation: str | None
 
 
 def _require_job(queue: JobQueue, job_id: UUID) -> Job:
@@ -39,6 +51,8 @@ def create_adaptation_job(
     profile_id: Annotated[UUID, Form()],
     document: UploadFile,
     repository: Repository,
+    pages: Annotated[str | None, Form(max_length=200)] = None,
+    isbn_ean: Annotated[str | None, Form(max_length=32)] = None,
 ) -> JobView:
     profile = require_profile(repository, profile_id)
     try:
@@ -49,17 +63,59 @@ def create_adaptation_job(
         raise HTTPException(
             415, "Seuls les fichiers DOCX et PDF sont pris en charge."
         ) from error
+    selected_pages = None
+    if pages is not None:
+        if source_format is not SourceFormat.PDF:
+            raise HTTPException(422, "La sélection de pages est réservée au PDF.")
+        try:
+            selected_pages = parse_page_selection(pages)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+    book_reference = None
+    if isbn_ean is not None:
+        try:
+            book_reference = normalize_book_reference(isbn_ean)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
     source = read_upload(document)
     job_id = uuid4()
     request.app.state.job_files.write_source(job_id, source, source_format)
     request.app.state.jobs.enqueue(
-        job_id, profile, now=time(), source_format=source_format
+        job_id,
+        profile,
+        now=time(),
+        source_format=source_format,
+        selected_pages=selected_pages,
+        isbn_ean=book_reference,
     )
     response.headers["Location"] = str(
         request.url_for("get_adaptation_job", job_id=job_id).path
     )
     return JobView(
-        id=job_id, status=JobStatus.QUEUED, attempts=0, source_format=source_format
+        id=job_id,
+        status=JobStatus.QUEUED,
+        attempts=0,
+        source_format=source_format,
+        selected_pages=selected_pages,
+        isbn_ean=book_reference,
+    )
+
+
+@router.post("/pdf-preview")
+def preview_pdf(
+    document: UploadFile, page: Annotated[int, Form(ge=1)] = 1
+) -> PdfPreview:
+    if PurePath(document.filename or "").suffix.lower() != ".pdf":
+        raise HTTPException(415, "L’aperçu textuel accepte uniquement les PDF.")
+    source = read_upload(document)
+    try:
+        page_count, text, limitation = preview_pdf_page(source, page)
+    except DocumentTooLarge as error:
+        raise HTTPException(413, str(error)) from error
+    except InvalidDocument as error:
+        raise HTTPException(422, str(error)) from error
+    return PdfPreview(
+        page_count=page_count, page=page, text=text, limitation=limitation
     )
 
 
@@ -75,6 +131,8 @@ def get_adaptation_job(job_id: UUID, request: Request) -> JobView:
         id=job.id,
         status=job.status,
         source_format=job.source_format,
+        selected_pages=job.selected_pages,
+        isbn_ean=job.isbn_ean,
         attempts=job.attempts,
         error=job.error,
         result_url=result_url,
