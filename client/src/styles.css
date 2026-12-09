@@ -239,6 +239,62 @@ fieldset {
 .profile-format {
   color: #49359b;
 }
+.profile-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-top: 10px;
+}
+.profile-notice {
+  font-size: 0.83rem;
+  color: var(--success);
+  margin-top: 7px;
+}
+.profile-dialog {
+  width: min(520px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  padding: clamp(16px, 5vw, 26px);
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 17px;
+  box-shadow: 0 15px 64px #2920443d;
+}
+.profile-dialog::backdrop {
+  background: #27203f5c;
+}
+.profile-dialog h2 {
+  font-size: 1.25rem;
+}
+.profile-typography {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  align-items: end;
+  gap: 12px;
+  margin-top: 18px;
+}
+.profile-typography .field + .field {
+  margin-top: 0;
+}
+.profile-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  margin-top: 15px;
+  font-size: 0.9rem;
+}
+.profile-checkbox input[type="checkbox"] {
+  min-height: auto;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+.profile-dialog-actions {
+  flex-wrap: wrap;
+  gap: 8px;
+}
 input:not([type="file"]),
 select {
   width: 100%;

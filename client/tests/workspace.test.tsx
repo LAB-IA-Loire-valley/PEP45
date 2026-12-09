@@ -8,6 +8,8 @@ import { Workspace } from "../src/Workspace";
 vi.mock("../src/api", async (importOriginal) => ({
   ...(await importOriginal<typeof api>()),
   listProfiles: vi.fn(),
+  createProfile: vi.fn(),
+  updateProfile: vi.fn(),
   createJob: vi.fn(),
   fetchJob: vi.fn(),
   previewPdf: vi.fn(),
@@ -38,6 +40,15 @@ beforeEach(() => {
   vi.resetAllMocks();
   sessionStorage.clear();
   vi.mocked(api.listProfiles).mockResolvedValue([profile]);
+});
+
+Object.assign(HTMLDialogElement.prototype, {
+  showModal(this: HTMLDialogElement) {
+    this.open = true;
+  },
+  close(this: HTMLDialogElement) {
+    this.open = false;
+  },
 });
 afterEach(cleanup);
 
@@ -132,4 +143,66 @@ it("reports an empty profile list instead of offering a broken submission", asyn
       }) as HTMLButtonElement
     ).disabled,
   ).toBe(true);
+});
+
+it("creates and selects a profile directly from an empty workspace", async () => {
+  vi.mocked(api.listProfiles).mockResolvedValue([]);
+  vi.mocked(api.createProfile).mockResolvedValue(profile);
+  const user = userEvent.setup();
+  render(<Workspace />);
+  await screen.findByText(/aucun profil disponible/i);
+  await user.click(screen.getByRole("button", { name: /créer un profil/i }));
+  await user.type(screen.getByLabelText(/nom du profil/i), profile.name);
+  await user.type(screen.getByLabelText(/auteur du profil/i), profile.author);
+  await user.selectOptions(screen.getByLabelText(/^police$/i), profile.font);
+  const size = screen.getByLabelText(/taille de police/i);
+  await user.clear(size);
+  await user.type(size, "22");
+  await user.click(screen.getByLabelText(/mettre en gras/i));
+  await user.click(
+    screen.getByRole("button", { name: /enregistrer le profil/i }),
+  );
+
+  const { id, ...settings } = profile;
+  expect(api.createProfile).toHaveBeenCalledWith(settings);
+  expect(
+    (screen.getByLabelText(/profil d’adaptation/i) as HTMLSelectElement).value,
+  ).toBe(id);
+});
+
+it("keeps a failed edit in the form and updates the profile only after retry", async () => {
+  vi.mocked(api.updateProfile)
+    .mockRejectedValueOnce(new Error("Le serveur est indisponible."))
+    .mockResolvedValue({
+      ...profile,
+      name: "Lecture confort 26",
+      font_size: 26,
+    });
+  const user = userEvent.setup();
+  render(<Workspace />);
+  await screen.findByRole("option", { name: /lecture confort/i });
+  await user.selectOptions(
+    screen.getByLabelText(/profil d’adaptation/i),
+    profile.id,
+  );
+  await user.click(screen.getByRole("button", { name: /modifier le profil/i }));
+  const name = screen.getByLabelText(/nom du profil/i) as HTMLInputElement;
+  expect(name.value).toBe(profile.name);
+  await user.clear(name);
+  await user.type(name, "Lecture confort 26");
+  const size = screen.getByLabelText(/taille de police/i);
+  await user.clear(size);
+  await user.type(size, "26");
+  const save = screen.getByRole("button", { name: /enregistrer le profil/i });
+  await user.click(save);
+  expect(await screen.findByText("Le serveur est indisponible.")).toBeTruthy();
+  expect(name.value).toBe("Lecture confort 26");
+  await user.click(save);
+  expect(
+    await screen.findByRole("option", { name: /lecture confort 26/i }),
+  ).toBeTruthy();
+  expect(api.updateProfile).toHaveBeenLastCalledWith(
+    profile.id,
+    expect.objectContaining({ name: "Lecture confort 26", font_size: 26 }),
+  );
 });
