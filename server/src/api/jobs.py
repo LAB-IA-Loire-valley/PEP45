@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from src.adapters.jobs import JobQueue
 from src.adapters.pdf_text import preview_pdf_page
@@ -15,6 +15,7 @@ from src.api.profiles import Repository, require_profile
 from src.domain.book_reference import normalize_book_reference
 from src.domain.jobs import Job, JobStatus, SourceFormat
 from src.domain.pdf_pages import parse_page_selection
+from src.domain.profiles import ProfileOverrides
 
 router = APIRouter(prefix="/adaptations/jobs", tags=["adaptations"])
 
@@ -53,8 +54,17 @@ def create_adaptation_job(
     repository: Repository,
     pages: Annotated[str | None, Form(max_length=200)] = None,
     isbn_ean: Annotated[str | None, Form(max_length=32)] = None,
+    profile_overrides: Annotated[str | None, Form(max_length=512)] = None,
 ) -> JobView:
     profile = require_profile(repository, profile_id)
+    if profile_overrides is not None:
+        try:
+            overrides = ProfileOverrides.model_validate_json(profile_overrides)
+        except ValidationError as error:
+            raise HTTPException(
+                422, "Les réglages ponctuels du profil sont invalides."
+            ) from error
+        profile = profile.model_copy(update=overrides.model_dump(exclude_unset=True))
     try:
         source_format = SourceFormat(
             PurePath(document.filename or "").suffix.lower()[1:]
