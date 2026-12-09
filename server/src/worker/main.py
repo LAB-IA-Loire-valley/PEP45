@@ -6,7 +6,9 @@ from sqlalchemy.exc import OperationalError
 from src.adapters.database import build_engine
 from src.adapters.job_files import JobFiles
 from src.adapters.jobs import JobQueue
+from src.adapters.pdf_text import extract_pdf_pages
 from src.adapters.word import DocumentTooLarge, InvalidDocument, WordFormatter
+from src.domain.jobs import SourceFormat
 
 logger = logging.getLogger(__name__)
 LEASE_SECONDS = 300
@@ -21,8 +23,14 @@ def process_next_job(
         return False
 
     try:
-        source = files.source_path(claim.id).read_bytes()
-        output = WordFormatter().format(source, claim.profile)
+        source = files.source_path(claim.id, claim.source_format).read_bytes()
+        formatter = WordFormatter()
+        if claim.source_format is SourceFormat.PDF:
+            output = formatter.format_text_pages(
+                extract_pdf_pages(source), claim.profile
+            )
+        else:
+            output = formatter.format(source, claim.profile)
         files.write_result(claim.id, claim.claim_id, output)
     except (InvalidDocument, DocumentTooLarge) as error:
         queue.finish(claim, error=str(error))

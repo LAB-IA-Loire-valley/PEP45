@@ -1,4 +1,4 @@
-# File d’adaptations DOCX
+# File d’adaptations de documents
 
 L’issue #21 comporte trois étapes :
 
@@ -20,8 +20,12 @@ Le worker et l’API utilisent la même variable `PEP45_DATABASE_URL` et le mêm
 
 ## Suivre une adaptation
 
-- Envoyer un `POST /adaptations/jobs` avec les champs `profile_id` et `document`. La réponse `202` donne l’adresse de suivi dans l’en-tête `Location`.
+- Envoyer un `POST /adaptations/jobs` avec les champs `profile_id` et `document` (DOCX ou PDF textuel simple). La réponse `202` donne l’adresse de suivi dans l’en-tête `Location`.
 - Consulter cette adresse pour connaître l’état (`queued`, `running`, `succeeded`, `failed`).
 - Télécharger le DOCX via `result_url` lorsque l’état vaut `succeeded`.
 
 Les paramètres sont ceux enregistrés au dépôt de la tâche. Si le worker s’arrête en cours de traitement, la réservation expire après cinq minutes. Une tâche interrompue trois fois est signalée en échec. La conservation et la purge des fichiers seront définies avec les règles d’exploitation.
+
+## PDF textuel
+
+Le parcours PDF produit un Word éditable à partir du texte extractible (30 pages et 10 Mio au maximum). Il reprend l’ordre fourni par le PDF et conserve un saut de page entre les pages sources. Vérifier la mise en page et l’ordre de lecture avant utilisation. Les scans, les PDF chiffrés et les éléments graphiques détectés entraînent un échec explicite. Les colonnes, tableaux, formules et styles source ne sont pas reconstruits par ce premier parcours.

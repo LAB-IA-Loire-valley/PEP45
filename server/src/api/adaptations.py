@@ -16,12 +16,10 @@ router = APIRouter(prefix="/adaptations", tags=["adaptations"])
 MAX_SOURCE_BYTES = 10 * 1024 * 1024
 
 
-def read_docx(document: UploadFile) -> bytes:
-    if PurePath(document.filename or "").suffix.lower() != ".docx":
-        raise HTTPException(415, "Seuls les fichiers .docx sont pris en charge.")
+def read_upload(document: UploadFile) -> bytes:
     source = document.file.read(MAX_SOURCE_BYTES + 1)
     if len(source) > MAX_SOURCE_BYTES:
-        raise HTTPException(413, "Le fichier DOCX dépasse la taille maximale.")
+        raise HTTPException(413, "Le fichier dépasse la taille maximale.")
     return source
 
 
@@ -40,7 +38,9 @@ def export_adapted_docx(
     profile_id: Annotated[UUID, Form()], document: UploadFile, repository: Repository
 ) -> Response:
     profile = require_profile(repository, profile_id)
-    source = read_docx(document)
+    if PurePath(document.filename or "").suffix.lower() != ".docx":
+        raise HTTPException(415, "Seuls les fichiers .docx sont pris en charge.")
+    source = read_upload(document)
     try:
         output = WordFormatter().format(source, profile)
     except DocumentTooLarge as error:

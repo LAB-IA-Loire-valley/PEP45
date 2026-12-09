@@ -2,6 +2,7 @@ from io import BytesIO
 from zipfile import BadZipFile, ZipFile
 
 from docx import Document
+from docx.document import Document as WordDocument
 from docx.oxml.ns import qn
 from docx.parts.hdrftr import FooterPart, HeaderPart
 from docx.shared import Pt
@@ -19,7 +20,7 @@ MAX_ARCHIVE_ENTRIES = 2_000
 
 
 class InvalidDocument(ValueError):
-    """The source is not a readable DOCX."""
+    """The source document cannot be processed."""
 
 
 class DocumentTooLarge(ValueError):
@@ -54,6 +55,21 @@ class WordFormatter:
                 "Le contenu n’est pas un document DOCX lisible."
             ) from error
 
+        return self._apply_styles(document, settings)
+
+    def format_text_pages(
+        self, pages: list[tuple[str, ...]], settings: ProfileSettings
+    ) -> bytes:
+        document = Document()
+        for page_index, lines in enumerate(pages):
+            for line_index, line in enumerate(lines):
+                paragraph = document.add_paragraph(line)
+                if page_index > 0 and line_index == 0:
+                    paragraph.paragraph_format.page_break_before = True
+        return self._apply_styles(document, settings)
+
+    @staticmethod
+    def _apply_styles(document: WordDocument, settings: ProfileSettings) -> bytes:
         parts = [document.part]
         parts.extend(
             part
