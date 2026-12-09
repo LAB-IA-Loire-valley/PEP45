@@ -25,7 +25,10 @@ def test_migration_preserves_existing_docx_jobs(tmp_path, profile_settings):
                 "(id, profile_snapshot, status, created_at, attempts) "
                 "VALUES (:id, :profile, 'queued', 100, 0)"
             ).bindparams(bindparam("profile", type_=JSON)),
-            {"id": job_id.hex, "profile": profile.model_dump(mode="json")},
+            {
+                "id": job_id.hex,
+                "profile": profile.model_dump(mode="json", exclude={"author"}),
+            },
         )
 
     command.upgrade(config, "head")

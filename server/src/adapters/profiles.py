@@ -23,6 +23,7 @@ profiles_table = Table(
     metadata,
     Column("id", Uuid(), primary_key=True),
     Column("name", String(120), nullable=False),
+    Column("author", String(120)),
     Column("font", String(20), nullable=False),
     Column("font_size", Integer(), nullable=False),
     Column("bold", Boolean(), nullable=False),
@@ -58,14 +59,17 @@ class ProfileRepository:
 
     def replace(self, profile_id: UUID, settings: ProfileSettings) -> Profile | None:
         values = settings.model_dump()
+        if "author" not in settings.model_fields_set:
+            values.pop("author")
         statement = (
             update(profiles_table)
             .where(profiles_table.c.id == profile_id)
             .values(**values)
+            .returning(profiles_table)
         )
         with self.engine.begin() as connection:
-            changed = connection.execute(statement).rowcount
-        return Profile(id=profile_id, **values) if changed else None
+            row = connection.execute(statement).mappings().one_or_none()
+        return Profile.model_validate(row) if row is not None else None
 
     def delete(self, profile_id: UUID) -> bool:
         statement = delete(profiles_table).where(profiles_table.c.id == profile_id)
