@@ -9,6 +9,11 @@ export interface Profile {
 }
 
 export type ProfileSettings = Omit<Profile, "id">;
+export type TypographySettings = Pick<
+  ProfileSettings,
+  "font" | "font_size" | "line_spacing" | "bold"
+>;
+export type ProfileOverrides = Partial<TypographySettings>;
 
 export type JobStatus = "queued" | "running" | "succeeded" | "failed";
 
@@ -35,6 +40,7 @@ interface CreateJobInput {
   file: File;
   pages: string;
   isbnEan: string;
+  overrides?: ProfileOverrides;
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -92,6 +98,8 @@ export function createJob(input: CreateJobInput): Promise<AdaptationJob> {
   body.append("document", input.file);
   if (input.pages.trim()) body.append("pages", input.pages.trim());
   if (input.isbnEan.trim()) body.append("isbn_ean", input.isbnEan.trim());
+  if (input.overrides)
+    body.append("profile_overrides", JSON.stringify(input.overrides));
   return request("/adaptations/jobs", { method: "POST", body });
 }
 

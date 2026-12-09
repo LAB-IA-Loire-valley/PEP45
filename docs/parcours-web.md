@@ -25,7 +25,9 @@ Le parcours local couvre une adaptation à la fois par onglet. Le prototype fonc
 
 ## Profils
 
-**Créer un profil** permet de saisir son nom, son auteur facultatif, la police, la taille, l’interligne et le gras. Le profil est sélectionné après enregistrement. **Modifier le profil** enregistre les changements dans le profil partagé. Les tâches déjà déposées gardent la copie des réglages utilisée au lancement. Les réglages ponctuels propres à un document sont suivis dans l’issue #12.
+**Créer un profil** permet de saisir son nom, son auteur facultatif, la police, la taille, l’interligne et le gras. Le profil est sélectionné après enregistrement. **Modifier le profil** enregistre les changements dans le profil partagé. Les tâches déjà déposées gardent la copie des réglages utilisée au lancement.
+
+Pour un essai ponctuel, sélectionne un profil à 22 points, clique sur **Ajuster pour ce document** et passe à 24 points. Télécharge le Word et vérifie que le texte est en 24 points. Après **Nouvelle adaptation**, le profil affiche de nouveau 22 points. Avant de lancer le traitement, **Revenir au profil enregistré** annule les réglages ponctuels.
 
 L’éditeur expose les réglages réellement appliqués. La mise en page, les couleurs de repérage, les aides à la lecture, les changements de consigne et la reconstruction des tableaux ou figures seront ajoutés aux profils au fur et à mesure que le moteur sait les appliquer.
 

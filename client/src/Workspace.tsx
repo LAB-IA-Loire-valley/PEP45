@@ -7,6 +7,8 @@ import {
   previewPdf,
   type PdfPreview,
   type Profile,
+  type ProfileOverrides,
+  type TypographySettings,
 } from "./api";
 import { ProfileEditor } from "./ProfileEditor";
 import { messageFrom, useJobTracking } from "./useJobTracking";
@@ -36,10 +38,11 @@ export function Workspace() {
   });
   const [profileRefresh, setProfileRefresh] = useState(0);
   const [profileId, setProfileId] = useState("");
-  const [profileEditor, setProfileEditor] = useState<"new" | Profile | null>(
-    null,
-  );
+  const [profileEditor, setProfileEditor] = useState<
+    "new" | "temporary" | Profile | null
+  >(null);
   const [profileNotice, setProfileNotice] = useState("");
+  const [overrides, setOverrides] = useState<ProfileOverrides | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [dragging, setDragging] = useState(false);
   const [pages, setPages] = useState("");
@@ -57,6 +60,7 @@ export function Workspace() {
   const activeProfile = profiles.items.find(
     (profile) => profile.id === profileId,
   );
+  const typography = activeProfile ? { ...activeProfile, ...overrides } : null;
   const state = tracker.job?.status;
   const currentStep = state === "succeeded" ? 2 : tracker.id ? 1 : 0;
   const [statusTitle, statusDescription] = state
@@ -101,7 +105,24 @@ export function Workspace() {
       ].sort((left, right) => left.name.localeCompare(right.name, "fr")),
     }));
     setProfileId(saved.id);
+    setOverrides(null);
     setProfileNotice("Profil enregistré.");
+    setProfileEditor(null);
+  }
+
+  function applyTemporarySettings(settings: TypographySettings) {
+    if (!activeProfile) return;
+    const changes: ProfileOverrides = {
+      ...(settings.font !== activeProfile.font ? { font: settings.font } : {}),
+      ...(settings.font_size !== activeProfile.font_size
+        ? { font_size: settings.font_size }
+        : {}),
+      ...(settings.line_spacing !== activeProfile.line_spacing
+        ? { line_spacing: settings.line_spacing }
+        : {}),
+      ...(settings.bold !== activeProfile.bold ? { bold: settings.bold } : {}),
+    };
+    setOverrides(Object.keys(changes).length ? changes : null);
     setProfileEditor(null);
   }
 
@@ -113,6 +134,7 @@ export function Workspace() {
   }
 
   function selectFile(next: File) {
+    if (file) setOverrides(null);
     clearPreview();
     setPages("");
     if (!/\.(pdf|docx)$/i.test(next.name)) {
@@ -156,6 +178,7 @@ export function Workspace() {
         file,
         pages: pdf ? pages : "",
         isbnEan,
+        ...(overrides ? { overrides } : {}),
       });
       tracker.track(next);
     } catch (error) {
@@ -167,6 +190,7 @@ export function Workspace() {
 
   function reset() {
     tracker.reset();
+    setOverrides(null);
     clearPreview();
     setFile(null);
     setPages("");
@@ -239,6 +263,7 @@ export function Workspace() {
                     }
                     onChange={(event) => {
                       setProfileId(event.target.value);
+                      setOverrides(null);
                       setProfileNotice("");
                     }}
                   >
@@ -254,7 +279,7 @@ export function Workspace() {
                       </option>
                     ))}
                   </select>
-                  {activeProfile && (
+                  {activeProfile && typography && (
                     <div className="profile-summary" id="profile-summary">
                       <p>
                         <strong>{activeProfile.name}</strong>
@@ -265,9 +290,9 @@ export function Workspace() {
                         </span>
                       </p>
                       <p className="profile-format">
-                        {activeProfile.font} · {activeProfile.font_size} pt ·
-                        Interligne {number.format(activeProfile.line_spacing)}
-                        {activeProfile.bold ? " · Gras" : ""}
+                        {typography.font} · {typography.font_size} pt ·
+                        Interligne {number.format(typography.line_spacing)}
+                        {typography.bold ? " · Gras" : ""}
                       </p>
                     </div>
                   )}
@@ -315,7 +340,30 @@ export function Workspace() {
                         Modifier le profil
                       </button>
                     )}
+                    {activeProfile && (
+                      <button
+                        className="text-button"
+                        type="button"
+                        onClick={() => setProfileEditor("temporary")}
+                      >
+                        Ajuster pour ce document
+                      </button>
+                    )}
                   </div>
+                  {overrides && (
+                    <div className="temporary-settings">
+                      <p role="status">
+                        Réglages ponctuels appliqués à ce document.
+                      </p>
+                      <button
+                        className="text-button"
+                        type="button"
+                        onClick={() => setOverrides(null)}
+                      >
+                        Revenir au profil enregistré
+                      </button>
+                    </div>
+                  )}
                   {profileNotice && (
                     <p className="profile-notice" role="status">
                       {profileNotice}
@@ -513,7 +561,15 @@ export function Workspace() {
           </section>
         </div>
       </main>
-      {profileEditor && (
+      {profileEditor === "temporary" && typography && (
+        <ProfileEditor
+          mode="temporary"
+          typography={typography}
+          onApply={applyTemporarySettings}
+          onDismiss={() => setProfileEditor(null)}
+        />
+      )}
+      {profileEditor && profileEditor !== "temporary" && (
         <ProfileEditor
           profile={profileEditor === "new" ? null : profileEditor}
           onSaved={applySavedProfile}

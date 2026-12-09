@@ -206,3 +206,64 @@ it("keeps a failed edit in the form and updates the profile only after retry", a
     expect.objectContaining({ name: "Lecture confort 26", font_size: 26 }),
   );
 });
+
+it("applies temporary settings to the job without saving the profile", async () => {
+  vi.mocked(api.createJob).mockResolvedValue(queued);
+  vi.mocked(api.fetchJob).mockResolvedValue(queued);
+  const user = userEvent.setup();
+  render(<Workspace />);
+  await screen.findByRole("option", { name: /lecture confort/i });
+  await user.selectOptions(
+    screen.getByLabelText(/profil d’adaptation/i),
+    profile.id,
+  );
+  await user.click(
+    screen.getByRole("button", { name: /ajuster pour ce document/i }),
+  );
+  const size = screen.getByLabelText(/taille de police/i);
+  await user.clear(size);
+  await user.type(size, "24");
+  await user.click(screen.getByLabelText(/mettre en gras/i));
+  await user.click(
+    screen.getByRole("button", { name: /appliquer à ce document/i }),
+  );
+  expect(screen.getByText(/réglages ponctuels appliqués/i)).toBeTruthy();
+  expect(screen.getByText(/luciole · 24 pt/i)).toBeTruthy();
+  const file = new File(["sample"], "manuel.docx");
+  await user.upload(screen.getByLabelText(/choisir un fichier/i), file);
+  await user.click(
+    screen.getByRole("button", { name: /lancer l’adaptation/i }),
+  );
+  expect(api.createJob).toHaveBeenCalledWith(
+    expect.objectContaining({
+      profileId: profile.id,
+      file,
+      overrides: { font_size: 24, bold: false },
+    }),
+  );
+  expect(api.updateProfile).not.toHaveBeenCalled();
+});
+
+it("restores the saved settings before sending a job", async () => {
+  const user = userEvent.setup();
+  render(<Workspace />);
+  await screen.findByRole("option", { name: /lecture confort/i });
+  await user.selectOptions(
+    screen.getByLabelText(/profil d’adaptation/i),
+    profile.id,
+  );
+  await user.click(
+    screen.getByRole("button", { name: /ajuster pour ce document/i }),
+  );
+  const size = screen.getByLabelText(/taille de police/i);
+  await user.clear(size);
+  await user.type(size, "24");
+  await user.click(
+    screen.getByRole("button", { name: /appliquer à ce document/i }),
+  );
+  await user.click(
+    screen.getByRole("button", { name: /revenir au profil enregistré/i }),
+  );
+  expect(screen.getByText(/luciole · 22 pt/i)).toBeTruthy();
+  expect(screen.queryByText(/réglages ponctuels appliqués/i)).toBeNull();
+});

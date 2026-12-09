@@ -26,6 +26,8 @@ Le worker et l’API utilisent la même variable `PEP45_DATABASE_URL` et le mêm
 
 Le champ facultatif `isbn_ean` associe une référence bibliographique au PDF ou au DOCX. La référence est normalisée, validée par son chiffre de contrôle et renvoyée avec l’état de la tâche. Aucune recherche dans un catalogue n’est effectuée.
 
+Le champ de formulaire facultatif `profile_overrides` accepte un objet JSON avec les réglages ponctuels (`font`, `font_size`, `line_spacing`, `bold`), par exemple `{"font_size":24,"bold":false}`. Les autres valeurs viennent du profil enregistré. Le worker utilise la copie effective enregistrée dans la tâche. Avec `bold:false`, il ne force pas le gras dans tout le document, et le gras du DOCX source est conservé.
+
 Les paramètres sont ceux enregistrés au dépôt de la tâche. Si le worker s’arrête en cours de traitement, la réservation expire après cinq minutes. Une tâche interrompue trois fois est signalée en échec. La conservation et la purge des fichiers seront définies avec les règles d’exploitation.
 
 ## PDF textuel
