@@ -10,6 +10,20 @@ permissions:
 jobs:
   checks:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: pep45
+          POSTGRES_PASSWORD: local-ci-only
+          POSTGRES_DB: pep45_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U pep45 -d pep45_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     defaults:
       run:
         working-directory: server
@@ -20,3 +34,6 @@ jobs:
       - run: uv run --locked ruff format --check .
       - run: uv run --locked ruff check .
       - run: uv run --locked pytest
+      - run: uv run --locked pytest
+        env:
+          PEP45_TEST_DATABASE_URL: postgresql+psycopg://pep45:local-ci-only@localhost:5432/pep45_test

@@ -1,0 +1,73 @@
+from uuid import UUID, uuid4
+
+from sqlalchemy import (
+    Boolean,
+    Column,
+    Float,
+    Integer,
+    String,
+    Table,
+    Uuid,
+    delete,
+    insert,
+    select,
+    update,
+)
+from sqlalchemy.engine import Engine
+
+from src.adapters.database import metadata
+from src.domain.profiles import Profile, ProfileSettings
+
+profiles_table = Table(
+    "profiles",
+    metadata,
+    Column("id", Uuid(), primary_key=True),
+    Column("name", String(120), nullable=False),
+    Column("font", String(20), nullable=False),
+    Column("font_size", Integer(), nullable=False),
+    Column("bold", Boolean(), nullable=False),
+    Column("line_spacing", Float(), nullable=False),
+)
+
+
+class ProfileRepository:
+    def __init__(self, engine: Engine) -> None:
+        self.engine = engine
+
+    def list(self) -> list[Profile]:
+        statement = select(profiles_table).order_by(
+            profiles_table.c.name, profiles_table.c.id
+        )
+        with self.engine.connect() as connection:
+            return [
+                Profile.model_validate(row)
+                for row in connection.execute(statement).mappings()
+            ]
+
+    def get(self, profile_id: UUID) -> Profile | None:
+        statement = select(profiles_table).where(profiles_table.c.id == profile_id)
+        with self.engine.connect() as connection:
+            row = connection.execute(statement).mappings().one_or_none()
+        return Profile.model_validate(row) if row is not None else None
+
+    def create(self, settings: ProfileSettings) -> Profile:
+        profile = Profile(id=uuid4(), **settings.model_dump())
+        with self.engine.begin() as connection:
+            connection.execute(insert(profiles_table).values(**profile.model_dump()))
+        return profile
+
+    def replace(self, profile_id: UUID, settings: ProfileSettings) -> Profile | None:
+        values = settings.model_dump()
+        statement = (
+            update(profiles_table)
+            .where(profiles_table.c.id == profile_id)
+            .values(**values)
+        )
+        with self.engine.begin() as connection:
+            changed = connection.execute(statement).rowcount
+        return Profile(id=profile_id, **values) if changed else None
+
+    def delete(self, profile_id: UUID) -> bool:
+        statement = delete(profiles_table).where(profiles_table.c.id == profile_id)
+        with self.engine.begin() as connection:
+            return connection.execute(statement).rowcount == 1
