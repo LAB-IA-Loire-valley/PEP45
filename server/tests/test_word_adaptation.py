@@ -197,3 +197,78 @@ def test_disabled_global_bold_preserves_existing_emphasis(
     assert paragraph.runs[0].bold is None
     assert paragraph.runs[1].bold is True
     client.delete(f"/profiles/{identifier}")
+
+
+@pytest.mark.parametrize("global_bold", [False, True])
+def test_boxes_source_bold_and_updates_only_the_linked_instruction(
+    client, profile_settings, global_bold
+):
+    source = Document()
+    source.add_heading("Fiche de lecture", 1).runs[0].bold = True
+    instruction = source.add_paragraph()
+    instruction.add_run("Recopie ").italic = True
+    instruction.add_run("les mots en ")
+    instruction.add_run("gras.")
+    support = source.add_paragraph("Le ")
+    support.add_run("chat").bold = True
+    support.add_run(" et le ")
+    strong = source.styles.add_style("Indice en gras", WD_STYLE_TYPE.CHARACTER)
+    strong.font.bold = True
+    support.add_run("chien", style=strong)
+    support.add_run(" dorment.")
+    unrelated = source.add_paragraph("Relis la ")
+    unrelated.add_run("page").bold = True
+    data = BytesIO()
+    source.save(data)
+
+    profile = client.post(
+        "/profiles",
+        json={**profile_settings, "bold": global_bold, "box_source_bold": True},
+    )
+    assert profile.status_code == 201
+    identifier = profile.json()["id"]
+    response = adapt(client, identifier, "exemple.docx", data.getvalue())
+    assert response.status_code == 200
+    output = Document(BytesIO(response.content))
+    heading, instruction, support, unrelated = output.paragraphs
+    assert instruction.text == "Recopie les mots encadrés."
+    assert instruction.runs[0].italic is True
+    assert support.text == "Le chat et le chien dorment."
+    assert not list(output.comments)
+    framed = [
+        run
+        for paragraph in output.paragraphs
+        for run in paragraph.runs
+        if run._element.rPr.find(qn("w:bdr")) is not None
+    ]
+    assert [run.text for run in framed] == ["chat", "chien"]
+    assert all(run.bold is global_bold for run in framed)
+    assert bool(support.runs[0].bold) is global_bold
+    assert heading.runs[0].bold is True
+    assert unrelated.runs[-1].bold is True
+    client.delete(f"/profiles/{identifier}")
+
+
+@pytest.mark.parametrize("origin", ["docx", "pdf"])
+def test_flags_an_instruction_when_the_source_bold_cannot_be_identified(
+    profile_settings, origin
+):
+    settings = ProfileSettings(**profile_settings, box_source_bold=True)
+    lines = ("Entoure les mots en gras.", "Cette phrase est entièrement en gras.")
+    formatter = WordFormatter()
+    if origin == "docx":
+        source = Document()
+        source.add_paragraph(lines[0])
+        source.add_paragraph(lines[1]).runs[0].bold = True
+        data = BytesIO()
+        source.save(data)
+        result = formatter.format(data.getvalue(), settings)
+    else:
+        result = formatter.format_text_pages([lines], settings)
+
+    output = Document(BytesIO(result))
+    assert tuple(p.text for p in output.paragraphs) == lines
+    assert not output.element.xpath(".//w:bdr")
+    (review,) = tuple(output.comments)
+    assert "À relire" in review.text
+    assert output.paragraphs[0]._element.xpath(".//w:commentRangeStart")

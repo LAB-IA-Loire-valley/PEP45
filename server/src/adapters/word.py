@@ -16,6 +16,7 @@ from docx.text.run import Run
 from lxml.etree import XMLSyntaxError
 
 from src.adapters.word_colors import apply_grayscale_text
+from src.adapters.word_emphasis import frame_source_bold
 from src.adapters.word_visuals import append_source_visual
 from src.domain.ocr import OcrPage, SourceFigure
 from src.domain.profiles import ProfileSettings
@@ -72,6 +73,8 @@ class WordFormatter:
                 "Le contenu n’est pas un document DOCX lisible."
             ) from error
 
+        if settings.box_source_bold:
+            frame_source_bold(document, has_source_styles=True)
         return self._apply_styles(document, settings)
 
     def format_text_pages(
@@ -100,6 +103,8 @@ class WordFormatter:
                 paragraph = document.add_paragraph(line)
                 if page_index > 0 and line_index == 0:
                     paragraph.paragraph_format.page_break_before = True
+        if settings.box_source_bold:
+            frame_source_bold(document, has_source_styles=False)
         return self._apply_styles(document, settings)
 
     @staticmethod

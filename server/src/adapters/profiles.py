@@ -33,6 +33,7 @@ profiles_table = Table(
     Column("letter_spacing", Integer()),
     Column("grayscale", Boolean(), nullable=False, server_default=false()),
     Column("preserve_script", Boolean(), nullable=False, server_default=false()),
+    Column("box_source_bold", Boolean(), nullable=False, server_default=false()),
 )
 
 

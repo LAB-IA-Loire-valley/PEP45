@@ -117,6 +117,7 @@ def test_job_uses_a_temporary_profile_without_updating_the_saved_profile(
                         "letter_spacing": letter_spacing,
                         "grayscale": False,
                         "preserve_script": True,
+                        "box_source_bold": True,
                     }
                 ),
             },
@@ -131,6 +132,7 @@ def test_job_uses_a_temporary_profile_without_updating_the_saved_profile(
         assert snapshot.letter_spacing == letter_spacing
         assert snapshot.grayscale is False
         assert snapshot.preserve_script is True
+        assert snapshot.box_source_bold is True
         assert snapshot.font == profile_settings["font"]
         assert process_next_job(job_app.state.jobs, job_app.state.job_files)
         job = client.get(response.headers["Location"]).json()
@@ -151,6 +153,7 @@ def test_job_uses_a_temporary_profile_without_updating_the_saved_profile(
         assert saved["letter_spacing"] == 3
         assert saved["grayscale"] is True
         assert saved["preserve_script"] is False
+        assert saved["box_source_bold"] is False
         client.delete(f"/profiles/{profile_id}")
 
 
