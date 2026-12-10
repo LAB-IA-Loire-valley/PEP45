@@ -1,18 +1,21 @@
-export interface Profile {
-  id: string;
-  name: string;
-  author: string | null;
+export interface TypographySettings {
   font: string;
   font_size: number;
   line_spacing: number;
   bold: boolean;
+  uppercase: boolean;
+  letter_spacing: number | null;
+  grayscale: boolean;
+  preserve_script: boolean;
+}
+
+export interface Profile extends TypographySettings {
+  id: string;
+  name: string;
+  author: string | null;
 }
 
 export type ProfileSettings = Omit<Profile, "id">;
-export type TypographySettings = Pick<
-  ProfileSettings,
-  "font" | "font_size" | "line_spacing" | "bold"
->;
 export type ProfileOverrides = Partial<TypographySettings>;
 
 export type JobStatus = "queued" | "running" | "succeeded" | "failed";

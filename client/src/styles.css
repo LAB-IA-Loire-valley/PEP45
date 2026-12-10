@@ -299,6 +299,19 @@ fieldset {
   height: 18px;
   accent-color: var(--accent);
 }
+.advanced-typography {
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.advanced-typography summary {
+  cursor: pointer;
+  font-size: 0.9rem;
+  font-weight: 670;
+}
+.advanced-typography > .field {
+  margin-top: 12px;
+}
 .profile-dialog-actions {
   flex-wrap: wrap;
   gap: 8px;

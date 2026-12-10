@@ -45,11 +45,16 @@ export function ProfileEditor(props: Props) {
     event.preventDefault();
     if (saving) return;
     const form = new FormData(event.currentTarget);
+    const letterSpacing = form.get("letter_spacing");
     const formatting: TypographySettings = {
       font: String(form.get("font")),
       font_size: Number(form.get("font_size")),
       line_spacing: Number(form.get("line_spacing")),
       bold: form.has("bold"),
+      uppercase: form.has("uppercase"),
+      letter_spacing: letterSpacing ? Number(letterSpacing) : null,
+      grayscale: form.has("grayscale"),
+      preserve_script: form.has("preserve_script"),
     };
     if (props.mode === "temporary") {
       props.onApply(formatting);
@@ -178,6 +183,53 @@ export function ProfileEditor(props: Props) {
             />
             Mettre en gras
           </label>
+          <details className="advanced-typography">
+            <summary>Typographie avancée</summary>
+            <div className="field">
+              <label htmlFor="edit-profile-letter-spacing">Interlettrage</label>
+              <select
+                id="edit-profile-letter-spacing"
+                name="letter_spacing"
+                defaultValue={typography?.letter_spacing ?? ""}
+              >
+                <option value="">Conserver l’espacement d’origine</option>
+                <option value="0">0 pt — Espacement standard</option>
+                {[1, 2, 3, 4, 5].map((points) => (
+                  <option key={points} value={points}>
+                    +{points} pt
+                  </option>
+                ))}
+              </select>
+            </div>
+            <label className="profile-checkbox">
+              <input
+                type="checkbox"
+                name="uppercase"
+                defaultChecked={typography?.uppercase ?? false}
+              />
+              Afficher en capitales
+            </label>
+            <label className="profile-checkbox">
+              <input
+                type="checkbox"
+                name="grayscale"
+                defaultChecked={typography?.grayscale ?? false}
+              />
+              Texte en nuances de gris
+            </label>
+            <label className="profile-checkbox">
+              <input
+                type="checkbox"
+                name="preserve_script"
+                aria-describedby="profile-script-hint"
+                defaultChecked={typography?.preserve_script ?? false}
+              />
+              Conserver l’écriture script
+            </label>
+            <p className="field-hint" id="profile-script-hint">
+              Pour les polices script reconnues dans le Word d’origine.
+            </p>
+          </details>
         </fieldset>
         {error && (
           <p className="form-error" role="alert">
