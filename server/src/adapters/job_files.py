@@ -1,6 +1,8 @@
 import os
 from pathlib import Path
+from shutil import copyfileobj
 from tempfile import NamedTemporaryFile
+from typing import BinaryIO
 from uuid import UUID
 
 from src.domain.jobs import SourceFormat
@@ -22,7 +24,7 @@ class JobFiles:
     def write_source(
         self,
         job_id: UUID,
-        content: bytes,
+        content: bytes | BinaryIO,
         source_format: SourceFormat = SourceFormat.DOCX,
     ) -> None:
         self._write(self.source_path(job_id, source_format), content)
@@ -31,13 +33,16 @@ class JobFiles:
         self._write(self.result_path(job_id, claim_id), content)
 
     @staticmethod
-    def _write(path: Path, content: bytes) -> None:
+    def _write(path: Path, content: bytes | BinaryIO) -> None:
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         temporary_path = None
         try:
             with NamedTemporaryFile(dir=path.parent, delete=False) as temporary:
                 temporary_path = Path(temporary.name)
-                temporary.write(content)
+                if isinstance(content, bytes):
+                    temporary.write(content)
+                else:
+                    copyfileobj(content, temporary, length=1024 * 1024)
             temporary_path.replace(path)
         finally:
             if temporary_path is not None:

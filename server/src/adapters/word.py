@@ -1,3 +1,4 @@
+from collections.abc import Iterable
 from io import BytesIO
 from zipfile import BadZipFile, ZipFile
 
@@ -60,13 +61,18 @@ class WordFormatter:
         return self._apply_styles(document, settings)
 
     def format_text_pages(
-        self, pages: list[tuple[str, ...] | OcrPage], settings: ProfileSettings
+        self, pages: Iterable[tuple[str, ...] | OcrPage], settings: ProfileSettings
     ) -> bytes:
         document = Document()
         for page_index, lines in enumerate(pages):
             if isinstance(lines, OcrPage):
+                message = (
+                    "Relire le texte et vérifier les visuels."
+                    if lines.lines
+                    else "Aucun texte détecté. Vérifier la page et ses visuels."
+                )
                 notice = document.add_paragraph(
-                    f"OCR — page source {lines.number}. Relire le texte et vérifier les visuels."
+                    f"OCR — page source {lines.number}. {message}"
                 )
                 notice.paragraph_format.page_break_before = page_index > 0
                 notice.paragraph_format.keep_with_next = True

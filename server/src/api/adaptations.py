@@ -1,3 +1,5 @@
+from io import SEEK_END
+from os import getenv
 from pathlib import PurePath
 from typing import Annotated
 from uuid import UUID
@@ -11,16 +13,27 @@ from src.adapters.word import (
     WordFormatter,
 )
 from src.api.profiles import Repository, require_profile
+from src.domain.jobs import SourceFormat
 
 router = APIRouter(prefix="/adaptations", tags=["adaptations"])
-MAX_SOURCE_BYTES = 10 * 1024 * 1024
+MIB = 1024 * 1024
+MAX_SOURCE_BYTES = 10 * MIB
+MAX_PDF_SOURCE_BYTES = int(getenv("PEP45_MAX_PDF_MIB", "256")) * MIB
+if MAX_PDF_SOURCE_BYTES < MIB:
+    raise ValueError("PEP45_MAX_PDF_MIB doit être un nombre entier positif.")
 
 
-def read_upload(document: UploadFile) -> bytes:
-    source = document.file.read(MAX_SOURCE_BYTES + 1)
-    if len(source) > MAX_SOURCE_BYTES:
-        raise HTTPException(413, "Le fichier dépasse la taille maximale.")
-    return source
+def validate_upload(document: UploadFile, source_format: SourceFormat) -> None:
+    limit = (
+        MAX_PDF_SOURCE_BYTES if source_format is SourceFormat.PDF else MAX_SOURCE_BYTES
+    )
+    document.file.seek(0, SEEK_END)
+    if document.file.tell() > limit:
+        raise HTTPException(
+            413,
+            f"Le fichier {source_format.value.upper()} dépasse la taille maximale de {limit / MIB:g} Mio.",
+        )
+    document.file.seek(0)
 
 
 @router.post(
@@ -40,9 +53,9 @@ def export_adapted_docx(
     profile = require_profile(repository, profile_id)
     if PurePath(document.filename or "").suffix.lower() != ".docx":
         raise HTTPException(415, "Seuls les fichiers .docx sont pris en charge.")
-    source = read_upload(document)
+    validate_upload(document, SourceFormat.DOCX)
     try:
-        output = WordFormatter().format(source, profile)
+        output = WordFormatter().format(document.file.read(), profile)
     except DocumentTooLarge as error:
         raise HTTPException(413, str(error)) from error
     except InvalidDocument as error:
