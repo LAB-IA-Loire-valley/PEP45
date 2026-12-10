@@ -1,4 +1,10 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -166,10 +172,15 @@ it("creates and selects a profile directly from an empty workspace", async () =>
   render(<Workspace />);
   await screen.findByText(/aucun profil disponible/i);
   await user.click(screen.getByRole("button", { name: /créer un profil/i }));
-  await user.type(screen.getByLabelText(/nom du profil/i), profile.name);
+  const identity = screen.getByRole("group", { name: /identité du profil/i });
+  const formatting = screen.getByRole("group", { name: /^lisibilité$/i });
+  await user.type(
+    within(identity).getByLabelText(/nom du profil/i),
+    profile.name,
+  );
   await user.type(screen.getByLabelText(/auteur du profil/i), profile.author);
   await user.selectOptions(screen.getByLabelText(/^police$/i), profile.font);
-  const size = screen.getByLabelText(/taille de police/i);
+  const size = within(formatting).getByLabelText(/taille de police/i);
   await user.clear(size);
   await user.type(size, "22");
   await user.click(screen.getByLabelText(/mettre en gras/i));
@@ -179,6 +190,11 @@ it("creates and selects a profile directly from an empty workspace", async () =>
   await user.click(screen.getByLabelText(/texte en nuances de gris/i));
   await user.click(screen.getByLabelText(/conserver l’écriture script/i));
   await user.click(screen.getByLabelText(/encadrer les mots en gras/i));
+  const sample = screen.getByText("Lis la consigne puis complète la phrase.");
+  expect(sample.style.fontFamily).toContain(profile.font);
+  expect(sample.style.fontSize).toBe("22pt");
+  expect(sample.style.fontWeight).toBe("700");
+  expect(sample.style.lineHeight).toBe("1.5");
   await user.click(
     screen.getByRole("button", { name: /enregistrer le profil/i }),
   );
@@ -245,6 +261,12 @@ it("applies temporary settings to the job without saving the profile", async () 
   await user.click(
     screen.getByRole("button", { name: /ajuster pour ce document/i }),
   );
+  expect(
+    screen.queryByRole("group", { name: /identité du profil/i }),
+  ).toBeNull();
+  expect(
+    screen.getByRole("region", { name: /aperçu de lisibilité/i }),
+  ).toBeTruthy();
   const size = screen.getByLabelText(/taille de police/i);
   await user.clear(size);
   await user.type(size, "24");

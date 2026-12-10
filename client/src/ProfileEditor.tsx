@@ -32,6 +32,13 @@ export function ProfileEditor(props: Props) {
   const fontInput = useRef<HTMLSelectElement>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [sample, setSample] = useState({
+    font: typography?.font ?? "Arial",
+    size: String(typography?.font_size ?? 18),
+    spacing: Number(typography?.line_spacing ?? 1.5),
+    bold: typography?.bold ?? false,
+  });
+  const sampleSize = Math.min(36, Math.max(14, Number(sample.size) || 18));
 
   useEffect(() => {
     const element = dialog.current;
@@ -111,7 +118,8 @@ export function ProfileEditor(props: Props) {
         )}
         <fieldset disabled={saving}>
           {!temporary && (
-            <>
+            <fieldset className="profile-section">
+              <legend>Identité du profil</legend>
               <div className="field">
                 <label htmlFor="edit-profile-name">Nom du profil</label>
                 <input
@@ -134,115 +142,157 @@ export function ProfileEditor(props: Props) {
                   maxLength={120}
                 />
               </div>
-            </>
+            </fieldset>
           )}
-          <div className="profile-typography">
-            <div className="field">
-              <label htmlFor="edit-profile-font">Police</label>
-              <select
-                id="edit-profile-font"
-                name="font"
-                ref={fontInput}
-                defaultValue={typography?.font ?? "Arial"}
-              >
-                <option>Arial</option>
-                <option>Luciole</option>
-                <option>Verdana</option>
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="edit-profile-size">Taille de police (pt)</label>
-              <input
-                id="edit-profile-size"
-                name="font_size"
-                type="number"
-                min={14}
-                max={36}
-                step={1}
-                required
-                defaultValue={typography?.font_size ?? 18}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="edit-profile-spacing">Interligne</label>
-              <select
-                id="edit-profile-spacing"
-                name="line_spacing"
-                defaultValue={typography?.line_spacing ?? 1.5}
-              >
-                <option value="1">1</option>
-                <option value="1.5">1,5</option>
-                <option value="2">2</option>
-              </select>
-            </div>
-          </div>
-          <label className="profile-checkbox">
-            <input
-              type="checkbox"
-              name="bold"
-              defaultChecked={typography?.bold ?? false}
-            />
-            Mettre en gras
-          </label>
-          <details className="advanced-typography">
-            <summary>Typographie avancée</summary>
-            <div className="field">
-              <label htmlFor="edit-profile-letter-spacing">Interlettrage</label>
-              <select
-                id="edit-profile-letter-spacing"
-                name="letter_spacing"
-                defaultValue={typography?.letter_spacing ?? ""}
-              >
-                <option value="">Conserver l’espacement d’origine</option>
-                <option value="0">0 pt — Espacement standard</option>
-                {[1, 2, 3, 4, 5].map((points) => (
-                  <option key={points} value={points}>
-                    +{points} pt
-                  </option>
-                ))}
-              </select>
+          <fieldset className="profile-section">
+            <legend>Lisibilité</legend>
+            <div className="profile-typography">
+              <div className="field">
+                <label htmlFor="edit-profile-font">Police</label>
+                <select
+                  id="edit-profile-font"
+                  name="font"
+                  ref={fontInput}
+                  value={sample.font}
+                  onChange={(event) =>
+                    setSample({ ...sample, font: event.target.value })
+                  }
+                >
+                  <option>Arial</option>
+                  <option>Luciole</option>
+                  <option>Verdana</option>
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="edit-profile-size">Taille de police (pt)</label>
+                <input
+                  id="edit-profile-size"
+                  name="font_size"
+                  type="number"
+                  min={14}
+                  max={36}
+                  step={1}
+                  required
+                  value={sample.size}
+                  onChange={(event) =>
+                    setSample({ ...sample, size: event.target.value })
+                  }
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="edit-profile-spacing">Interligne</label>
+                <select
+                  id="edit-profile-spacing"
+                  name="line_spacing"
+                  value={sample.spacing}
+                  onChange={(event) =>
+                    setSample({
+                      ...sample,
+                      spacing: Number(event.target.value),
+                    })
+                  }
+                >
+                  <option value="1">1</option>
+                  <option value="1.5">1,5</option>
+                  <option value="2">2</option>
+                </select>
+              </div>
             </div>
             <label className="profile-checkbox">
               <input
                 type="checkbox"
-                name="uppercase"
-                defaultChecked={typography?.uppercase ?? false}
+                name="bold"
+                checked={sample.bold}
+                onChange={(event) =>
+                  setSample({ ...sample, bold: event.target.checked })
+                }
               />
-              Afficher en capitales
+              Mettre en gras
             </label>
+            <section
+              className="profile-preview"
+              aria-labelledby="profile-preview-label"
+            >
+              <h3 id="profile-preview-label">Aperçu de lisibilité</h3>
+              <p
+                style={{
+                  fontFamily: `"${sample.font}", sans-serif`,
+                  fontSize: `${sampleSize}pt`,
+                  lineHeight: sample.spacing,
+                  fontWeight: sample.bold ? 700 : 400,
+                }}
+              >
+                Lis la consigne puis complète la phrase.
+              </p>
+              <p className="field-hint">
+                L’aperçu utilise les polices installées sur ce poste.
+              </p>
+            </section>
+            <details className="advanced-typography">
+              <summary>Typographie avancée</summary>
+              <div className="field">
+                <label htmlFor="edit-profile-letter-spacing">
+                  Interlettrage
+                </label>
+                <select
+                  id="edit-profile-letter-spacing"
+                  name="letter_spacing"
+                  defaultValue={typography?.letter_spacing ?? ""}
+                >
+                  <option value="">Conserver l’espacement d’origine</option>
+                  <option value="0">0 pt — Espacement standard</option>
+                  {[1, 2, 3, 4, 5].map((points) => (
+                    <option key={points} value={points}>
+                      +{points} pt
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <label className="profile-checkbox">
+                <input
+                  type="checkbox"
+                  name="uppercase"
+                  defaultChecked={typography?.uppercase ?? false}
+                />
+                Afficher en capitales
+              </label>
+              <label className="profile-checkbox">
+                <input
+                  type="checkbox"
+                  name="grayscale"
+                  defaultChecked={typography?.grayscale ?? false}
+                />
+                Texte en nuances de gris
+              </label>
+              <label className="profile-checkbox">
+                <input
+                  type="checkbox"
+                  name="preserve_script"
+                  aria-describedby="profile-script-hint"
+                  defaultChecked={typography?.preserve_script ?? false}
+                />
+                Conserver l’écriture script
+              </label>
+              <p className="field-hint" id="profile-script-hint">
+                Pour les polices script reconnues dans le Word d’origine.
+              </p>
+            </details>
+          </fieldset>
+          <fieldset className="profile-section">
+            <legend>Repères de l’exercice</legend>
             <label className="profile-checkbox">
               <input
                 type="checkbox"
-                name="grayscale"
-                defaultChecked={typography?.grayscale ?? false}
+                name="box_source_bold"
+                aria-describedby="profile-source-bold-hint"
+                defaultChecked={typography?.box_source_bold ?? false}
               />
-              Texte en nuances de gris
+              Encadrer les mots en gras d’origine
             </label>
-            <label className="profile-checkbox">
-              <input
-                type="checkbox"
-                name="preserve_script"
-                aria-describedby="profile-script-hint"
-                defaultChecked={typography?.preserve_script ?? false}
-              />
-              Conserver l’écriture script
-            </label>
-            <p className="field-hint" id="profile-script-hint">
-              Pour les polices script reconnues dans le Word d’origine.
+            <p className="field-hint" id="profile-source-bold-hint">
+              Dans un DOCX, adapte aussi la consigne qui désigne ces mots.
             </p>
-          </details>
-          <label className="profile-checkbox">
-            <input
-              type="checkbox"
-              name="box_source_bold"
-              aria-describedby="profile-source-bold-hint"
-              defaultChecked={typography?.box_source_bold ?? false}
-            />
-            Encadrer les mots en gras d’origine
-          </label>
-          <p className="field-hint" id="profile-source-bold-hint">
-            Dans un DOCX, adapte aussi la consigne qui désigne ces mots.
-          </p>
+          </fieldset>
         </fieldset>
         {error && (
           <p className="form-error" role="alert">
