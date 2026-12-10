@@ -31,6 +31,15 @@ Pour un essai ponctuel, sélectionne un profil à 22 points, clique sur **Ajuste
 
 L’éditeur expose les réglages réellement appliqués. La mise en page, les couleurs de repérage, les aides à la lecture, les changements de consigne et la reconstruction des tableaux ou figures seront ajoutés aux profils au fur et à mesure que le moteur sait les appliquer.
 
+## Essayer la typographie avancée
+
+1. Exécuter `uv run --locked alembic upgrade head` depuis `server/`, puis redémarrer l’API et le worker.
+2. Créer un profil ou l’ajuster pour un document. Ouvrir **Typographie avancée**, choisir **+2 pt** et cocher **Afficher en capitales**, **Texte en nuances de gris** et **Conserver l’écriture script**.
+3. Déposer `storage/recette-web/typographie-avancee.docx` s’il a été préparé localement, ou créer un DOCX avec une phrase en minuscules et en couleur et une seconde phrase en *Cursive standard*. Sous Word, vérifier que la première phrase apparaît en capitales et en gris, avec un espacement étendu de 2 points. La seconde garde sa police, sa casse et son espacement d’origine. Pour vérifier visuellement la police, elle doit être installée sur le poste qui ouvre le document.
+4. Pour vérifier un ajustement ponctuel, choisir **0 pt** et relancer une adaptation. **Revenir au profil enregistré** rétablit ensuite ses valeurs.
+
+Le cahier des charges donne une plage de 0 à 5. Le prototype l’interprète en points d’espacement Word. **0 pt** force l’espacement standard et **Conserver l’espacement d’origine** reprend celui du document. Les capitales changent l’affichage du texte Word et sa casse reste éditable. Le gris s’applique aux couleurs de police du Word. Les images et surlignages gardent leurs couleurs, y compris les alertes OCR. Lors d’un import PDF, la reconstruction fournit du texte éditable auquel on peut appliquer les capitales et l’interlettrage. La conservation du script et la conversion des couleurs d’origine s’appuient sur les styles d’un DOCX.
+
 ## Vérifier le client
 
 Depuis `client/`, exécuter `npm run format:check`, `npm run lint`, `npm test` et `npm run build`. GitHub Actions relance ces vérifications sur les changements du client.

@@ -9,6 +9,7 @@ from sqlalchemy import (
     Table,
     Uuid,
     delete,
+    false,
     insert,
     select,
     update,
@@ -28,6 +29,10 @@ profiles_table = Table(
     Column("font_size", Integer(), nullable=False),
     Column("bold", Boolean(), nullable=False),
     Column("line_spacing", Float(), nullable=False),
+    Column("uppercase", Boolean(), nullable=False, server_default=false()),
+    Column("letter_spacing", Integer()),
+    Column("grayscale", Boolean(), nullable=False, server_default=false()),
+    Column("preserve_script", Boolean(), nullable=False, server_default=false()),
 )
 
 
@@ -58,9 +63,7 @@ class ProfileRepository:
         return profile
 
     def replace(self, profile_id: UUID, settings: ProfileSettings) -> Profile | None:
-        values = settings.model_dump()
-        if "author" not in settings.model_fields_set:
-            values.pop("author")
+        values = settings.model_dump(exclude_unset=True)
         statement = (
             update(profiles_table)
             .where(profiles_table.c.id == profile_id)

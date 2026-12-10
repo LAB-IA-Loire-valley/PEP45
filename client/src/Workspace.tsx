@@ -115,17 +115,11 @@ export function Workspace() {
 
   function applyTemporarySettings(settings: TypographySettings) {
     if (!activeProfile) return;
-    const changes: ProfileOverrides = {
-      ...(settings.font !== activeProfile.font ? { font: settings.font } : {}),
-      ...(settings.font_size !== activeProfile.font_size
-        ? { font_size: settings.font_size }
-        : {}),
-      ...(settings.line_spacing !== activeProfile.line_spacing
-        ? { line_spacing: settings.line_spacing }
-        : {}),
-      ...(settings.bold !== activeProfile.bold ? { bold: settings.bold } : {}),
-    };
-    setOverrides(Object.keys(changes).length ? changes : null);
+    const fields = Object.keys(settings) as (keyof TypographySettings)[];
+    const changes = fields
+      .filter((field) => settings[field] !== activeProfile[field])
+      .map((field) => [field, settings[field]]);
+    setOverrides(changes.length ? Object.fromEntries(changes) : null);
     setProfileEditor(null);
   }
 
@@ -296,6 +290,12 @@ export function Workspace() {
                         {typography.font} · {typography.font_size} pt ·
                         Interligne {number.format(typography.line_spacing)}
                         {typography.bold ? " · Gras" : ""}
+                        {typography.uppercase ? " · Capitales" : ""}
+                        {typography.letter_spacing !== null
+                          ? ` · Interlettrage ${typography.letter_spacing} pt`
+                          : ""}
+                        {typography.grayscale ? " · Texte en gris" : ""}
+                        {typography.preserve_script ? " · Script conservé" : ""}
                       </p>
                     </div>
                   )}

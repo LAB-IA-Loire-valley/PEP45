@@ -6,13 +6,14 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
+    StrictBool,
     StringConstraints,
     field_validator,
 )
 
 Font = Literal["Arial", "Luciole", "Verdana"]
 FontSize = Annotated[int, Field(strict=True, ge=14, le=36)]
-Bold = Annotated[bool, Field(strict=True)]
+LetterSpacing = Annotated[int, Field(strict=True, ge=0, le=5)]
 
 
 def _require_number(value: object) -> object:
@@ -38,8 +39,12 @@ class ProfileSettings(BaseModel):
     ) = None
     font: Font
     font_size: FontSize
-    bold: Bold
+    bold: StrictBool
     line_spacing: LineSpacing
+    uppercase: StrictBool = False
+    letter_spacing: LetterSpacing | None = None
+    grayscale: StrictBool = False
+    preserve_script: StrictBool = False
 
 
 class ProfileOverrides(BaseModel):
@@ -47,10 +52,23 @@ class ProfileOverrides(BaseModel):
 
     font: Font | None = None
     font_size: FontSize | None = None
-    bold: Bold | None = None
+    bold: StrictBool | None = None
     line_spacing: LineSpacing | None = None
+    uppercase: StrictBool | None = None
+    letter_spacing: LetterSpacing | None = None
+    grayscale: StrictBool | None = None
+    preserve_script: StrictBool | None = None
 
-    @field_validator("*", mode="before")
+    @field_validator(
+        "font",
+        "font_size",
+        "bold",
+        "line_spacing",
+        "uppercase",
+        "grayscale",
+        "preserve_script",
+        mode="before",
+    )
     @classmethod
     def reject_null(cls, value: object) -> object:
         if value is None:

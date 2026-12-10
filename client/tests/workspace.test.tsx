@@ -23,6 +23,10 @@ const profile = {
   font_size: 22,
   line_spacing: 1.5,
   bold: true,
+  uppercase: false,
+  letter_spacing: null,
+  grayscale: false,
+  preserve_script: false,
 };
 
 const queued: api.AdaptationJob = {
@@ -147,8 +151,15 @@ it("reports an empty profile list instead of offering a broken submission", asyn
 });
 
 it("creates and selects a profile directly from an empty workspace", async () => {
+  const saved = {
+    ...profile,
+    uppercase: true,
+    letter_spacing: 5,
+    grayscale: true,
+    preserve_script: true,
+  };
   vi.mocked(api.listProfiles).mockResolvedValue([]);
-  vi.mocked(api.createProfile).mockResolvedValue(profile);
+  vi.mocked(api.createProfile).mockResolvedValue(saved);
   const user = userEvent.setup();
   render(<Workspace />);
   await screen.findByText(/aucun profil disponible/i);
@@ -160,12 +171,18 @@ it("creates and selects a profile directly from an empty workspace", async () =>
   await user.clear(size);
   await user.type(size, "22");
   await user.click(screen.getByLabelText(/mettre en gras/i));
+  await user.click(screen.getByText("Typographie avancée"));
+  await user.selectOptions(screen.getByLabelText(/interlettrage/i), "5");
+  await user.click(screen.getByLabelText(/afficher en capitales/i));
+  await user.click(screen.getByLabelText(/texte en nuances de gris/i));
+  await user.click(screen.getByLabelText(/conserver l’écriture script/i));
   await user.click(
     screen.getByRole("button", { name: /enregistrer le profil/i }),
   );
 
-  const { id, ...settings } = profile;
+  const { id, ...settings } = saved;
   expect(api.createProfile).toHaveBeenCalledWith(settings);
+  expect(screen.getByText(/interlettrage 5 pt/i)).toBeTruthy();
   expect(
     (screen.getByLabelText(/profil d’adaptation/i) as HTMLSelectElement).value,
   ).toBe(id);
@@ -209,6 +226,9 @@ it("keeps a failed edit in the form and updates the profile only after retry", a
 });
 
 it("applies temporary settings to the job without saving the profile", async () => {
+  vi.mocked(api.listProfiles).mockResolvedValue([
+    { ...profile, uppercase: true, letter_spacing: 3 },
+  ]);
   vi.mocked(api.createJob).mockResolvedValue(queued);
   vi.mocked(api.fetchJob).mockResolvedValue(queued);
   const user = userEvent.setup();
@@ -225,6 +245,12 @@ it("applies temporary settings to the job without saving the profile", async () 
   await user.clear(size);
   await user.type(size, "24");
   await user.click(screen.getByLabelText(/mettre en gras/i));
+  await user.click(screen.getByText("Typographie avancée"));
+  const spacing = screen.getByLabelText(/interlettrage/i) as HTMLSelectElement;
+  expect(spacing.value).toBe("3");
+  await user.selectOptions(spacing, "0");
+  await user.click(screen.getByLabelText(/afficher en capitales/i));
+  await user.click(screen.getByLabelText(/texte en nuances de gris/i));
   await user.click(
     screen.getByRole("button", { name: /appliquer à ce document/i }),
   );
@@ -239,7 +265,13 @@ it("applies temporary settings to the job without saving the profile", async () 
     expect.objectContaining({
       profileId: profile.id,
       file,
-      overrides: { font_size: 24, bold: false },
+      overrides: {
+        font_size: 24,
+        bold: false,
+        uppercase: false,
+        letter_spacing: 0,
+        grayscale: true,
+      },
     }),
   );
   expect(api.updateProfile).not.toHaveBeenCalled();

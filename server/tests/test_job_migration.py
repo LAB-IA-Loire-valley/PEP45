@@ -6,6 +6,7 @@ from sqlalchemy import JSON, bindparam, text
 
 from src.adapters.database import build_engine
 from src.adapters.jobs import JobQueue
+from src.adapters.profiles import ProfileRepository
 from src.domain.jobs import SourceFormat
 from src.domain.profiles import Profile
 
@@ -21,13 +22,20 @@ def test_migration_preserves_existing_docx_jobs(tmp_path, profile_settings):
     with engine.begin() as connection:
         connection.execute(
             text(
+                "INSERT INTO profiles (id, name, font, font_size, bold, line_spacing) "
+                "VALUES (:id, :name, :font, :font_size, :bold, :line_spacing)"
+            ),
+            {"id": profile.id.hex, **profile_settings},
+        )
+        connection.execute(
+            text(
                 "INSERT INTO adaptation_jobs "
                 "(id, profile_snapshot, status, created_at, attempts) "
                 "VALUES (:id, :profile, 'queued', 100, 0)"
             ).bindparams(bindparam("profile", type_=JSON)),
             {
                 "id": job_id.hex,
-                "profile": profile.model_dump(mode="json", exclude={"author"}),
+                "profile": profile.model_dump(mode="json", exclude_unset=True),
             },
         )
 
@@ -37,4 +45,5 @@ def test_migration_preserves_existing_docx_jobs(tmp_path, profile_settings):
     assert job.id == job_id
     assert job.source_format is SourceFormat.DOCX
     assert job.profile == profile
+    assert ProfileRepository(engine).get(profile.id) == profile
     engine.dispose()
