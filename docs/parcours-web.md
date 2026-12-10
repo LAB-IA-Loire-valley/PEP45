@@ -29,7 +29,9 @@ Le parcours local couvre une adaptation à la fois par onglet. Le prototype fonc
 
 Pour un essai ponctuel, sélectionne un profil à 22 points, clique sur **Ajuster pour ce document** et passe à 24 points. Télécharge le Word et vérifie que le texte est en 24 points. Après **Nouvelle adaptation**, le profil affiche de nouveau 22 points. Avant de lancer le traitement, **Revenir au profil enregistré** annule les réglages ponctuels.
 
-L’éditeur expose les réglages réellement appliqués. La mise en page, les couleurs de repérage, les aides à la lecture, les changements de consigne et la reconstruction des tableaux ou figures seront ajoutés aux profils au fur et à mesure que le moteur sait les appliquer.
+L’éditeur expose les réglages réellement appliqués. La mise en page, les couleurs de repérage, les aides à la lecture et la reconstruction des tableaux ou figures seront ajoutées aux profils au fur et à mesure que le moteur sait les appliquer.
+
+**Encadrer les mots en gras d’origine** applique le premier cas de mise en évidence pédagogique et ajuste la consigne associée dans les DOCX reconnus. Suivre la [recette d’encadrement](recette-encadrement-pedagogique.md).
 
 ## Essayer la typographie avancée
 

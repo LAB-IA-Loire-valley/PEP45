@@ -5,7 +5,7 @@ import {
   updateProfile,
   type Profile,
   type ProfileSettings,
-  type TypographySettings,
+  type AdaptationSettings,
 } from "./api";
 import { messageFrom } from "./useJobTracking";
 
@@ -17,8 +17,8 @@ type Props = { onDismiss: () => void } & (
     }
   | {
       mode: "temporary";
-      typography: TypographySettings;
-      onApply: (typography: TypographySettings) => void;
+      typography: AdaptationSettings;
+      onApply: (typography: AdaptationSettings) => void;
     }
 );
 
@@ -46,7 +46,7 @@ export function ProfileEditor(props: Props) {
     if (saving) return;
     const form = new FormData(event.currentTarget);
     const letterSpacing = form.get("letter_spacing");
-    const formatting: TypographySettings = {
+    const formatting: AdaptationSettings = {
       font: String(form.get("font")),
       font_size: Number(form.get("font_size")),
       line_spacing: Number(form.get("line_spacing")),
@@ -55,6 +55,7 @@ export function ProfileEditor(props: Props) {
       letter_spacing: letterSpacing ? Number(letterSpacing) : null,
       grayscale: form.has("grayscale"),
       preserve_script: form.has("preserve_script"),
+      box_source_bold: form.has("box_source_bold"),
     };
     if (props.mode === "temporary") {
       props.onApply(formatting);
@@ -230,6 +231,18 @@ export function ProfileEditor(props: Props) {
               Pour les polices script reconnues dans le Word d’origine.
             </p>
           </details>
+          <label className="profile-checkbox">
+            <input
+              type="checkbox"
+              name="box_source_bold"
+              aria-describedby="profile-source-bold-hint"
+              defaultChecked={typography?.box_source_bold ?? false}
+            />
+            Encadrer les mots en gras d’origine
+          </label>
+          <p className="field-hint" id="profile-source-bold-hint">
+            Dans un DOCX, adapte aussi la consigne qui désigne ces mots.
+          </p>
         </fieldset>
         {error && (
           <p className="form-error" role="alert">
