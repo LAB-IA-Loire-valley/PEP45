@@ -45,6 +45,7 @@ class ProfileSettings(BaseModel):
     letter_spacing: LetterSpacing | None = None
     grayscale: StrictBool = False
     preserve_script: StrictBool = False
+    box_source_bold: StrictBool = False
 
 
 class ProfileOverrides(BaseModel):
@@ -58,6 +59,7 @@ class ProfileOverrides(BaseModel):
     letter_spacing: LetterSpacing | None = None
     grayscale: StrictBool | None = None
     preserve_script: StrictBool | None = None
+    box_source_bold: StrictBool | None = None
 
     @field_validator(
         "font",
@@ -67,6 +69,7 @@ class ProfileOverrides(BaseModel):
         "uppercase",
         "grayscale",
         "preserve_script",
+        "box_source_bold",
         mode="before",
     )
     @classmethod

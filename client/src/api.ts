@@ -1,4 +1,4 @@
-export interface TypographySettings {
+export interface AdaptationSettings {
   font: string;
   font_size: number;
   line_spacing: number;
@@ -7,16 +7,17 @@ export interface TypographySettings {
   letter_spacing: number | null;
   grayscale: boolean;
   preserve_script: boolean;
+  box_source_bold: boolean;
 }
 
-export interface Profile extends TypographySettings {
+export interface Profile extends AdaptationSettings {
   id: string;
   name: string;
   author: string | null;
 }
 
 export type ProfileSettings = Omit<Profile, "id">;
-export type ProfileOverrides = Partial<TypographySettings>;
+export type ProfileOverrides = Partial<AdaptationSettings>;
 
 export type JobStatus = "queued" | "running" | "succeeded" | "failed";
 

@@ -27,6 +27,7 @@ const profile = {
   letter_spacing: null,
   grayscale: false,
   preserve_script: false,
+  box_source_bold: false,
 };
 
 const queued: api.AdaptationJob = {
@@ -157,6 +158,7 @@ it("creates and selects a profile directly from an empty workspace", async () =>
     letter_spacing: 5,
     grayscale: true,
     preserve_script: true,
+    box_source_bold: true,
   };
   vi.mocked(api.listProfiles).mockResolvedValue([]);
   vi.mocked(api.createProfile).mockResolvedValue(saved);
@@ -176,6 +178,7 @@ it("creates and selects a profile directly from an empty workspace", async () =>
   await user.click(screen.getByLabelText(/afficher en capitales/i));
   await user.click(screen.getByLabelText(/texte en nuances de gris/i));
   await user.click(screen.getByLabelText(/conserver l’écriture script/i));
+  await user.click(screen.getByLabelText(/encadrer les mots en gras/i));
   await user.click(
     screen.getByRole("button", { name: /enregistrer le profil/i }),
   );
@@ -183,6 +186,7 @@ it("creates and selects a profile directly from an empty workspace", async () =>
   const { id, ...settings } = saved;
   expect(api.createProfile).toHaveBeenCalledWith(settings);
   expect(screen.getByText(/interlettrage 5 pt/i)).toBeTruthy();
+  expect(screen.getByText(/encadrement du gras d’origine/i)).toBeTruthy();
   expect(
     (screen.getByLabelText(/profil d’adaptation/i) as HTMLSelectElement).value,
   ).toBe(id);
@@ -251,6 +255,7 @@ it("applies temporary settings to the job without saving the profile", async () 
   await user.selectOptions(spacing, "0");
   await user.click(screen.getByLabelText(/afficher en capitales/i));
   await user.click(screen.getByLabelText(/texte en nuances de gris/i));
+  await user.click(screen.getByLabelText(/encadrer les mots en gras/i));
   await user.click(
     screen.getByRole("button", { name: /appliquer à ce document/i }),
   );
@@ -271,6 +276,7 @@ it("applies temporary settings to the job without saving the profile", async () 
         uppercase: false,
         letter_spacing: 0,
         grayscale: true,
+        box_source_bold: true,
       },
     }),
   );

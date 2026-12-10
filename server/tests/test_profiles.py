@@ -19,6 +19,7 @@ def test_profile_can_be_created_listed_updated_and_deleted(client, profile_setti
         "letter_spacing": None,
         "grayscale": False,
         "preserve_script": False,
+        "box_source_bold": False,
         **profile_settings,
     }
     assert created.json() in client.get("/profiles").json()
@@ -51,6 +52,7 @@ def test_profile_can_be_created_listed_updated_and_deleted(client, profile_setti
         ("letter_spacing", True),
         ("grayscale", 1),
         ("preserve_script", "oui"),
+        ("box_source_bold", "oui"),
     ],
 )
 def test_profile_rejects_invalid_settings(client, profile_settings, field, value):

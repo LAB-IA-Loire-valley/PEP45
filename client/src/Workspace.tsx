@@ -8,7 +8,7 @@ import {
   type PdfPreview,
   type Profile,
   type ProfileOverrides,
-  type TypographySettings,
+  type AdaptationSettings,
 } from "./api";
 import { ProfileEditor } from "./ProfileEditor";
 import { messageFrom, useJobTracking } from "./useJobTracking";
@@ -113,9 +113,9 @@ export function Workspace() {
     setProfileEditor(null);
   }
 
-  function applyTemporarySettings(settings: TypographySettings) {
+  function applyTemporarySettings(settings: AdaptationSettings) {
     if (!activeProfile) return;
-    const fields = Object.keys(settings) as (keyof TypographySettings)[];
+    const fields = Object.keys(settings) as (keyof AdaptationSettings)[];
     const changes = fields
       .filter((field) => settings[field] !== activeProfile[field])
       .map((field) => [field, settings[field]]);
@@ -296,6 +296,9 @@ export function Workspace() {
                           : ""}
                         {typography.grayscale ? " · Texte en gris" : ""}
                         {typography.preserve_script ? " · Script conservé" : ""}
+                        {typography.box_source_bold
+                          ? " · Encadrement du gras d’origine"
+                          : ""}
                       </p>
                     </div>
                   )}
