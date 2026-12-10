@@ -27,6 +27,8 @@ Le parcours local couvre une adaptation à la fois par onglet. Le prototype fonc
 
 **Créer un profil** permet de saisir son nom, son auteur facultatif, la police, la taille, l’interligne et le gras. Le profil est sélectionné après enregistrement. **Modifier le profil** enregistre les changements dans le profil partagé. Les tâches déjà déposées gardent la copie des réglages utilisée au lancement.
 
+Dans **Identité du profil**, indique un nom et, si besoin, un auteur. Dans **Lisibilité**, modifie la police, la taille, l’interligne ou le gras et vérifie directement l’effet sur l’exemple. Une fois le profil enregistré, ouvre **Modifier le profil** pour vérifier ses valeurs. **Ajuster pour ce document** réutilise la section Lisibilité et son aperçu pour la tâche en cours.
+
 Pour un essai ponctuel, sélectionne un profil à 22 points, clique sur **Ajuster pour ce document** et passe à 24 points. Télécharge le Word et vérifie que le texte est en 24 points. Après **Nouvelle adaptation**, le profil affiche de nouveau 22 points. Avant de lancer le traitement, **Revenir au profil enregistré** annule les réglages ponctuels.
 
 L’éditeur expose les réglages réellement appliqués. La mise en page, les couleurs de repérage, les aides à la lecture et la reconstruction des tableaux ou figures seront ajoutées aux profils au fur et à mesure que le moteur sait les appliquer.
