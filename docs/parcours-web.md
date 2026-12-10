@@ -1,5 +1,7 @@
 # Premier parcours web
 
+Consulter la [recette des adaptations](recette-adaptations.md) pour le démarrage de `dev` et les vérifications par fonctionnalité.
+
 Le premier écran couvre l’issue #33. Il utilise React, TypeScript et Vite et réutilise le backend FastAPI local.
 
 1. Un client typé transmet les demandes au backend via le proxy Vite.
