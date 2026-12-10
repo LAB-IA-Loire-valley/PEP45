@@ -32,8 +32,10 @@ Les paramètres sont ceux enregistrés au dépôt de la tâche. Si le worker s�
 
 ## PDF textuel
 
-Le parcours PDF produit un Word éditable à partir du texte extractible. Le fichier est limité à 10 Mio, et jusqu’à 30 pages peuvent être traitées par demande. Le champ facultatif `pages` de `POST /adaptations/jobs` accepte une sélection comme `2,5-7` en numérotation physique à partir de 1. Les pages sont traitées dans l’ordre du PDF, sans doublons. Une page choisie hors du document est signalée par le worker.
+Le parcours PDF produit un seul Word éditable par demande. Laisser le champ `pages` vide pour adapter tout le manuel. Pour traiter un extrait, envoyer une sélection comme `2,5-7` avec la numérotation physique du PDF à partir de 1. Le worker traite les pages sélectionnées dans l’ordre du PDF et signale une sélection hors du document.
+
+La limite d’import est de 256 Mio par PDF. Elle est réglable avec `PEP45_MAX_PDF_MIB` dans l’environnement de l’API avant son démarrage. Le dépôt se fait sur disque et le worker lit le PDF page par page, sans plafond sur le nombre de pages ou le volume de texte extrait.
 
 Pour prévisualiser le texte, envoyer le PDF et le numéro facultatif `page` à `POST /adaptations/jobs/pdf-preview`. La réponse indique le nombre de pages, un extrait du texte de la page ou une limite détectée. L’aperçu ne crée pas de tâche.
 
-Quand une page sélectionnée contient une image détectée, le worker peut utiliser l’OCR local et signaler les mots incertains dans le Word. Suivre la [recette OCR](recette-ocr.md) pour l’installation et la validation. Vérifier la mise en page et l’ordre de lecture avant utilisation. Les PDF chiffrés et les éléments graphiques vectoriels non pris en charge restent signalés. La conversion ne reconstruit pas les colonnes, tableaux, formules ou styles source.
+Quand l’extraction directe ne suffit pas, notamment sur une page scannée ou contenant des éléments vectoriels, le worker utilise l’OCR local et signale les mots incertains dans le Word. Une page sans texte détecté est signalée à son emplacement dans le livrable. Les documents chiffrés et les échecs techniques sont signalés dans le suivi. Suivre la [recette OCR](recette-ocr.md) pour vérifier le texte, l’ordre de lecture et les visuels de l’adaptation.

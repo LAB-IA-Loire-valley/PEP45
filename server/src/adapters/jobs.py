@@ -150,6 +150,20 @@ class JobQueue:
             else None,
         )
 
+    def renew(self, claim: Claim, *, now: float, lease_seconds: float) -> bool:
+        with self.engine.begin() as connection:
+            result = connection.execute(
+                update(jobs)
+                .where(
+                    jobs.c.id == claim.id,
+                    jobs.c.status == JobStatus.RUNNING,
+                    jobs.c.claim_id == claim.claim_id,
+                    jobs.c.lease_until > now,
+                )
+                .values(lease_until=now + lease_seconds)
+            )
+        return result.rowcount == 1
+
     def finish(self, claim: Claim, *, error: str | None) -> bool:
         with self.engine.begin() as connection:
             result = connection.execute(

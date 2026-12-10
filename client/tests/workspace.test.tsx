@@ -71,7 +71,7 @@ it("shows the profile name and author, and handles profiles with no author", asy
 
 it("prepares a PDF and offers the Word download after successful processing", async () => {
   vi.mocked(api.previewPdf).mockResolvedValue({
-    page_count: 7,
+    page_count: 42,
     page: 1,
     text: null,
     limitation: "La page 1 nécessite un OCR local.",
@@ -90,6 +90,7 @@ it("prepares a PDF and offers the Word download after successful processing", as
     profile.id,
   );
   const file = new File(["sample"], "manuel.pdf", { type: "application/pdf" });
+  Object.defineProperty(file, "size", { value: 12 * 1024 * 1024 });
   await user.upload(screen.getByLabelText(/choisir un fichier/i), file);
   await user.click(screen.getByRole("button", { name: /aperçu du pdf/i }));
   expect(await screen.findByText(/nécessite un OCR local/i)).toBeTruthy();

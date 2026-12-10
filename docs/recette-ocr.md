@@ -51,4 +51,16 @@ Ouvre `http://127.0.0.1:8000/docs`. Sélectionne **Try it out** pour chaque rout
 
 Répète la procédure avec `Les nouveaux outils pour le français CM2 P114 Brut.pdf`, dans le dossier du profil Michel sous `data/profiles/`. Sélectionne la page physique `1` du PDF. Le Word doit contenir du texte au-delà de l’en-tête. Les mots dont le moteur donne une confiance inférieure à 75 sont surlignés en jaune.
 
-Compare le résultat au PDF d’origine. Vérifie notamment l’ordre des consignes, les accents et les liens avec les visuels. Un mot sans surlignage peut rester erroné. Ce lot extrait le texte imprimé et signale les incertitudes. Les figures, tableaux, formules et relations spatiales restent à reconstituer ou à contrôler. La limite est de huit pages OCR par demande.
+Compare le résultat au PDF d’origine. Vérifie notamment l’ordre des consignes, les accents et les liens avec les visuels. Un mot sans surlignage peut rester erroné. Ce lot extrait le texte imprimé et signale les incertitudes. Les figures, tableaux, formules et relations spatiales restent à reconstituer ou à contrôler.
+
+## 5. Tester un manuel scanné en une seule demande
+
+Depuis `server/`, générer un PDF de 40 pages avec une page blanche au milieu.
+
+```sh
+PYTHONPATH=tests uv run --locked python -c 'from pathlib import Path; from ocr_samples import build_scan; p = Path("../storage/recette-ocr"); p.mkdir(parents=True, exist_ok=True); (p / "manuel-40-pages.pdf").write_bytes(build_scan(page_count=40, blank_page=20))'
+```
+
+Dans l’atelier, importer `manuel-40-pages.pdf` et laisser **Pages à adapter** vide. Lancer une seule adaptation. Dans le Word, vérifier la présence de la page source 40 et de la note **Aucun texte détecté** à la page source 20.
+
+Pour la recette longue, générer le même type de PDF avec `build_scan(page_count=400)`. Saisir `1-400` dans **Pages à adapter** pour sélectionner toutes ces pages, ou laisser le champ vide pour traiter le fichier entier. Vérifier la dernière mention **OCR — page source 400**, puis les repères intermédiaires dans le Word. La recette utilise la numérotation physique du PDF.

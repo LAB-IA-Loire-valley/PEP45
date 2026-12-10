@@ -10,7 +10,7 @@ from pydantic import BaseModel, ValidationError
 from src.adapters.jobs import JobQueue
 from src.adapters.pdf_text import preview_pdf_page
 from src.adapters.word import DOCX_MEDIA_TYPE, DocumentTooLarge, InvalidDocument
-from src.api.adaptations import read_upload
+from src.api.adaptations import validate_upload
 from src.api.profiles import Repository, require_profile
 from src.domain.book_reference import normalize_book_reference
 from src.domain.jobs import Job, JobStatus, SourceFormat
@@ -87,9 +87,9 @@ def create_adaptation_job(
             book_reference = normalize_book_reference(isbn_ean)
         except ValueError as error:
             raise HTTPException(422, str(error)) from error
-    source = read_upload(document)
+    validate_upload(document, source_format)
     job_id = uuid4()
-    request.app.state.job_files.write_source(job_id, source, source_format)
+    request.app.state.job_files.write_source(job_id, document.file, source_format)
     request.app.state.jobs.enqueue(
         job_id,
         profile,
@@ -117,9 +117,9 @@ def preview_pdf(
 ) -> PdfPreview:
     if PurePath(document.filename or "").suffix.lower() != ".pdf":
         raise HTTPException(415, "L’aperçu textuel accepte uniquement les PDF.")
-    source = read_upload(document)
+    validate_upload(document, SourceFormat.PDF)
     try:
-        page_count, text, limitation = preview_pdf_page(source, page)
+        page_count, text, limitation = preview_pdf_page(document.file, page)
     except DocumentTooLarge as error:
         raise HTTPException(413, str(error)) from error
     except InvalidDocument as error:

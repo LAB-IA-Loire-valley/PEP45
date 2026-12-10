@@ -1,18 +1,16 @@
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from io import BytesIO
+from typing import BinaryIO
 
 from pypdf import PageObject, PdfReader
 from pypdf.errors import PyPdfError
 
 from src.adapters.word import DocumentTooLarge, InvalidDocument
 from src.domain.ocr import OcrError, OcrPage
-from src.domain.pdf_pages import MAX_SELECTED_PAGES
 
 MAX_PAGE_STREAM_BYTES = 2 * 1024 * 1024
-MAX_TEXT_CHARS = 250_000
 PREVIEW_CHARS = 600
-MAX_OCR_PAGES = 8
 VISUAL_OPERATORS = {
     b"Do",
     b"INLINE IMAGE",
@@ -34,9 +32,11 @@ class OcrRequired(InvalidDocument):
 
 
 @contextmanager
-def _read_pdf(source: bytes):
+def _read_pdf(source: bytes | BinaryIO) -> Iterator[PdfReader]:
     try:
-        with PdfReader(BytesIO(source)) as reader:
+        with PdfReader(
+            BytesIO(source) if isinstance(source, bytes) else source
+        ) as reader:
             if reader.is_encrypted:
                 raise InvalidDocument("Le PDF est chiffré.")
             if len(reader.pages) == 0:
@@ -67,7 +67,7 @@ def _read_lines(page: PageObject, number: int) -> tuple[str, ...]:
     stream = page.get_contents()
     if stream is not None:
         if len(stream.get_data()) > MAX_PAGE_STREAM_BYTES:
-            raise DocumentTooLarge(f"La page {number} du PDF est trop complexe.")
+            raise OcrRequired(f"La page {number} nécessite un OCR local.")
         if any(
             _draws_image(page, operands, operator)
             or (operator == b"Tr" and operands and operands[0] in (3, 7))
@@ -75,13 +75,13 @@ def _read_lines(page: PageObject, number: int) -> tuple[str, ...]:
         ):
             raise OcrRequired(f"La page {number} nécessite un OCR local.")
         if any(operator in VISUAL_OPERATORS for _, operator in stream.operations):
-            raise InvalidDocument(
-                f"La page {number} contient des éléments visuels non pris en charge."
+            raise OcrRequired(
+                f"La page {number} contient des éléments visuels qui nécessitent un OCR local."
             )
     text = page.extract_text()
     lines = tuple(line.strip() for line in text.splitlines() if line.strip())
     if not lines:
-        raise InvalidDocument(f"Aucun texte extractible sur la page {number}.")
+        raise OcrRequired(f"Aucun texte extractible sur la page {number}.")
     if any(ord(char) < 32 and char != "\t" for line in lines for char in line):
         raise InvalidDocument(f"Le texte de la page {number} est illisible.")
     return lines
@@ -93,7 +93,9 @@ def _page_at(reader: PdfReader, number: int) -> PageObject:
     return reader.pages[number - 1]
 
 
-def preview_pdf_page(source: bytes, number: int) -> tuple[int, str | None, str | None]:
+def preview_pdf_page(
+    source: bytes | BinaryIO, number: int
+) -> tuple[int, str | None, str | None]:
     with _read_pdf(source) as reader:
         page = _page_at(reader, number)
         try:
@@ -103,43 +105,26 @@ def preview_pdf_page(source: bytes, number: int) -> tuple[int, str | None, str |
         return len(reader.pages), text, None
 
 
-def extract_pdf_pages(
-    source: bytes,
+def iter_pdf_pages(
+    source: bytes | BinaryIO,
     *,
     selected_pages: tuple[int, ...] | None = None,
-    recognize: Callable[[bytes, int], OcrPage] | None = None,
-) -> list[tuple[str, ...] | OcrPage]:
+    recognize: Callable[[int], OcrPage] | None = None,
+) -> Iterator[tuple[str, ...] | OcrPage]:
     with _read_pdf(source) as reader:
         numbers = (
             range(1, len(reader.pages) + 1)
             if selected_pages is None
             else selected_pages
         )
-        if len(numbers) > MAX_SELECTED_PAGES:
-            raise DocumentTooLarge(
-                f"Le traitement est limité à {MAX_SELECTED_PAGES} pages."
-            )
-        pages: list[tuple[str, ...] | OcrPage] = []
-        text_size = 0
-        ocr_count = 0
+        if selected_pages:
+            _page_at(reader, selected_pages[-1])
         for number in numbers:
-            page_text: tuple[str, ...] | OcrPage
             try:
-                page_text = _read_lines(_page_at(reader, number), number)
-                text_size += sum(map(len, page_text))
+                lines = _read_lines(_page_at(reader, number), number)
             except OcrRequired:
                 if recognize is None:
                     raise
-                ocr_count += 1
-                if ocr_count > MAX_OCR_PAGES:
-                    raise DocumentTooLarge(
-                        f"Le traitement OCR est limité à {MAX_OCR_PAGES} pages par demande."
-                    ) from None
-                page_text = recognize(source, number)
-                text_size += sum(
-                    len(word.text) for line in page_text.lines for word in line
-                )
-            if text_size > MAX_TEXT_CHARS:
-                raise DocumentTooLarge("Le texte extrait du PDF est trop volumineux.")
-            pages.append(page_text)
-        return pages
+                yield recognize(number)
+            else:
+                yield lines

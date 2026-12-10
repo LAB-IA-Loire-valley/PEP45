@@ -1,6 +1,6 @@
 from ocr_samples import build_scan
 
-from src.adapters.ocr import parse_tesseract_tsv, recognize_pdf_page
+from src.adapters.ocr import open_pdf_ocr, parse_tesseract_tsv
 
 
 def test_tsv_preserves_lines_and_marks_low_confidence_words():
@@ -17,7 +17,8 @@ def test_tsv_preserves_lines_and_marks_low_confidence_words():
 
 
 def test_real_ocr_recognises_printed_french_from_a_raster_pdf(tesseract_available):
-    page = recognize_pdf_page(build_scan(), 1)
+    with open_pdf_ocr(build_scan()) as recognize:
+        page = recognize(1)
     text = "\n".join(" ".join(w.text for w in line) for line in page.lines)
     assert "Complète la phrase." in text
     assert "Le chat dort." in text

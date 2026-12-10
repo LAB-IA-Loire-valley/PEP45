@@ -1,10 +1,12 @@
 import csv
 import os
 import subprocess
-from contextlib import closing
+from collections.abc import Callable, Iterator
+from contextlib import closing, contextmanager
 from io import BytesIO, StringIO
 from itertools import groupby
 from math import isfinite, sqrt
+from pathlib import Path
 
 from pypdfium2 import PdfDocument, PdfiumError
 
@@ -32,9 +34,29 @@ def parse_tesseract_tsv(tsv: str, *, page_number: int = 1) -> OcrPage:
     return OcrPage(page_number, tuple(lines))
 
 
-def _render_pdf_page(source: bytes, page_number: int) -> bytes:
+@contextmanager
+def open_pdf_ocr(source: bytes | Path) -> Iterator[Callable[[int], OcrPage]]:
+    pdf = None
+
+    def recognize(page_number: int) -> OcrPage:
+        nonlocal pdf
+        if pdf is None:
+            try:
+                pdf = PdfDocument(source)
+            except (PdfiumError, OSError) as error:
+                raise OcrError("Le PDF ne peut pas être ouvert pour l’OCR.") from error
+        return recognize_pdf_page(pdf, page_number)
+
     try:
-        with PdfDocument(source) as pdf, closing(pdf[page_number - 1]) as page:
+        yield recognize
+    finally:
+        if pdf is not None:
+            pdf.close()
+
+
+def _render_pdf_page(pdf: PdfDocument, page_number: int) -> bytes:
+    try:
+        with closing(pdf[page_number - 1]) as page:
             width, height = page.get_size()
             if not (isfinite(width * height) and width > 0 and height > 0):
                 raise OcrError(
@@ -55,8 +77,8 @@ def _render_pdf_page(source: bytes, page_number: int) -> bytes:
         ) from error
 
 
-def recognize_pdf_page(source: bytes, page_number: int) -> OcrPage:
-    image = _render_pdf_page(source, page_number)
+def recognize_pdf_page(pdf: PdfDocument, page_number: int) -> OcrPage:
+    image = _render_pdf_page(pdf, page_number)
     command = os.getenv("PEP45_TESSERACT_BIN", "tesseract")
     try:
         result = subprocess.run(
@@ -74,7 +96,4 @@ def recognize_pdf_page(source: bytes, page_number: int) -> OcrPage:
         raise OcrError(
             f"L’OCR de la page {page_number} a dépassé le délai maximal."
         ) from error
-    page = parse_tesseract_tsv(result.stdout.decode("utf-8"), page_number=page_number)
-    if not page.lines:
-        raise OcrError(f"L’OCR n’a détecté aucun texte sur la page {page_number}.")
-    return page
+    return parse_tesseract_tsv(result.stdout.decode("utf-8"), page_number=page_number)

@@ -13,6 +13,7 @@ from sqlalchemy import delete
 from src.adapters.database import build_engine
 from src.adapters.jobs import jobs
 from src.api.main import create_app
+from src.domain.jobs import SourceFormat
 from src.domain.ocr import OcrPage, OcrWord
 from src.worker.main import process_next_job
 
@@ -148,14 +149,14 @@ def test_job_rejects_invalid_temporary_profile_settings(
 
 
 @pytest.mark.parametrize(
-    "source,expected_status",
+    "source,expected_text",
     [
-        (b"BT /F1 14 Tf 50 350 Td (Complete : _____) Tj ET", "succeeded"),
-        (b"BT /F1 14 Tf (Titre) Tj ET 10 10 m 30 30 l S", "failed"),
+        (b"BT /F1 14 Tf 50 350 Td (Complete : _____) Tj ET", "Complete : _____"),
+        (b"BT /F1 22 Tf 50 350 Td (Titre) Tj ET 10 10 m 30 30 l S", "Titre"),
     ],
 )
 def test_job_api_handles_simple_and_visual_pdfs(
-    job_app, profile_settings, source, expected_status
+    job_app, profile_settings, source, expected_text, tesseract_available
 ):
     with TestClient(job_app) as client:
         profile_id = client.post("/profiles", json=profile_settings).json()["id"]
@@ -170,18 +171,12 @@ def test_job_api_handles_simple_and_visual_pdfs(
         assert process_next_job(job_app.state.jobs, job_app.state.job_files)
 
         job = client.get(url).json()
-        assert job["status"] == expected_status
-        if expected_status == "succeeded":
-            result = client.get(job["result_url"])
-            assert result.status_code == 200
-            doc = Document(BytesIO(result.content))
-            assert doc.paragraphs[0].text == "Complete : _____"
-            assert (
-                doc.paragraphs[0].runs[0].font.size.pt == profile_settings["font_size"]
-            )
-        else:
-            assert job["result_url"] is None
-            assert "éléments visuels" in job["error"]
+        assert job["status"] == "succeeded", job["error"]
+        result = client.get(job["result_url"])
+        assert result.status_code == 200
+        doc = Document(BytesIO(result.content))
+        paragraph = next(p for p in doc.paragraphs if p.text == expected_text)
+        assert paragraph.runs[0].font.size.pt == profile_settings["font_size"]
         client.delete(f"/profiles/{profile_id}")
 
 
@@ -291,13 +286,97 @@ def test_hybrid_pdf_recovers_the_scanned_exercise_once(
         client.delete(f"/profiles/{profile['id']}")
 
 
+def test_one_request_recognizes_every_page_of_a_scanned_document(
+    job_app, profile_settings, tesseract_available
+):
+    pdf = build_scan(page_count=11, blank_page=10)
+    with TestClient(job_app) as client:
+        profile = client.post("/profiles", json=profile_settings).json()
+        response = client.post(
+            "/adaptations/jobs",
+            data={"profile_id": profile["id"]},
+            files={"document": ("manuel.pdf", pdf)},
+        )
+        assert response.status_code == 202
+        assert process_next_job(job_app.state.jobs, job_app.state.job_files)
+        job = client.get(response.headers["Location"]).json()
+        assert job["status"] == "succeeded", job["error"]
+        assert job["attempts"] == 1
+        output = Document(BytesIO(client.get(job["result_url"]).content))
+        paragraphs = [p.text for p in output.paragraphs]
+        assert paragraphs.count("Complète la phrase.") == 10
+        assert paragraphs.count("Le chat dort.") == 10
+        assert any("page source 10" in p and "Aucun texte" in p for p in paragraphs)
+        assert any("OCR — page source 11." in p for p in paragraphs)
+        assert (
+            sum(p.paragraph_format.page_break_before is True for p in output.paragraphs)
+            == 10
+        )
+        client.delete(f"/profiles/{profile['id']}")
+
+
+def test_large_page_selection_and_text_are_processed_in_order(
+    job_app, profile_settings
+):
+    streams = [
+        f"BT /F1 14 Tf 50 350 Td (Page {number} {'a' * 9000}) Tj ET".encode()
+        for number in range(1, 33)
+    ]
+    with TestClient(job_app) as client:
+        profile = client.post("/profiles", json=profile_settings).json()
+        response = client.post(
+            "/adaptations/jobs",
+            data={"profile_id": profile["id"], "pages": "31-32, 1-31"},
+            files={"document": ("manuel.pdf", build_pdf(*streams))},
+        )
+        assert response.status_code == 202, response.json()
+        assert response.json()["selected_pages"] == list(range(1, 33))
+        assert process_next_job(job_app.state.jobs, job_app.state.job_files)
+        job = client.get(response.headers["Location"]).json()
+        assert job["status"] == "succeeded", job["error"]
+        output = Document(BytesIO(client.get(job["result_url"]).content))
+        assert [p.text.split()[:2] for p in output.paragraphs] == [
+            ["Page", str(number)] for number in range(1, 33)
+        ]
+        client.delete(f"/profiles/{profile['id']}")
+
+
+def test_pdf_import_and_preview_can_exceed_the_docx_upload_limit(
+    job_app, profile_settings, monkeypatch
+):
+    monkeypatch.setattr("src.api.adaptations.MAX_SOURCE_BYTES", 100)
+    source = build_pdf(b"BT /F1 14 Tf 50 350 Td (Exemple) Tj ET")
+    with TestClient(job_app) as client:
+        profile = client.post("/profiles", json=profile_settings).json()
+        files = {"document": ("manuel.pdf", source)}
+        response = client.post(
+            "/adaptations/jobs", data={"profile_id": profile["id"]}, files=files
+        )
+        assert response.status_code == 202, response.json()
+        job_id = UUID(response.json()["id"])
+        assert (
+            job_app.state.job_files.source_path(job_id, SourceFormat.PDF).read_bytes()
+            == source
+        )
+        preview = client.post("/adaptations/jobs/pdf-preview", files=files)
+        assert preview.status_code == 200
+        assert preview.json()["text"] == "Exemple"
+        oversized_docx = client.post(
+            "/adaptations/jobs",
+            data={"profile_id": profile["id"]},
+            files={"document": ("exemple.docx", _docx())},
+        )
+        assert oversized_docx.status_code == 413
+        client.delete(f"/profiles/{profile['id']}")
+
+
 def test_uncertain_ocr_words_are_highlighted_in_the_word_export(
     job_app, profile_settings, monkeypatch
 ):
     def recognize(_source, number):
         return OcrPage(number, ((OcrWord("Texte", False), OcrWord("incertain", True)),))
 
-    monkeypatch.setattr("src.worker.main.recognize_pdf_page", recognize)
+    monkeypatch.setattr("src.adapters.ocr.recognize_pdf_page", recognize)
     with TestClient(job_app) as client:
         profile = client.post("/profiles", json=profile_settings).json()
         response = client.post(
@@ -314,4 +393,32 @@ def test_uncertain_ocr_words_are_highlighted_in_the_word_export(
         known = next(run for run in runs if run.text == "Texte")
         assert uncertain.font.highlight_color is WD_COLOR_INDEX.YELLOW
         assert known.font.highlight_color is None
+        client.delete(f"/profiles/{profile['id']}")
+
+
+def test_one_pdf_job_accepts_and_exports_the_explicit_range_of_400_pages(
+    job_app, profile_settings, monkeypatch
+):
+    def recognize(_pdf, number):
+        return OcrPage(number, ((OcrWord(f"Repère {number}", False),),))
+
+    monkeypatch.setattr("src.adapters.ocr.recognize_pdf_page", recognize)
+    source = build_pdf(*([b"10 10 m 30 30 l S"] * 400))
+    with TestClient(job_app) as client:
+        profile = client.post("/profiles", json=profile_settings).json()
+        response = client.post(
+            "/adaptations/jobs",
+            data={"profile_id": profile["id"], "pages": "1-400"},
+            files={"document": ("manuel.pdf", source)},
+        )
+        assert response.status_code == 202
+        assert response.json()["selected_pages"] == list(range(1, 401))
+        assert process_next_job(job_app.state.jobs, job_app.state.job_files)
+        job = client.get(response.headers["Location"]).json()
+        assert job["status"] == "succeeded", job["error"]
+        assert job["attempts"] == 1
+        word = Document(BytesIO(client.get(job["result_url"]).content))
+        assert [p.text for p in word.paragraphs if p.text.startswith("Repère ")] == [
+            f"Repère {number}" for number in range(1, 401)
+        ]
         client.delete(f"/profiles/{profile['id']}")

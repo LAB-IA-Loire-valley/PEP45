@@ -68,6 +68,25 @@ def test_only_one_worker_can_claim_the_same_job(queue, profile_settings):
     assert [claim.id for claim in claims if claim is not None] == [job_id]
 
 
+def test_lease_renewal_keeps_a_long_job_with_its_current_worker(
+    queue, profile_settings
+):
+    job_id = uuid4()
+    queue.enqueue(job_id, Profile(id=uuid4(), **profile_settings), now=100)
+    first = queue.claim(now=100, lease_seconds=10)
+
+    assert first is not None
+    assert queue.renew(first, now=108, lease_seconds=10)
+    assert queue.claim(now=110, lease_seconds=10) is None
+    assert not queue.renew(first, now=118, lease_seconds=10)
+    second = queue.claim(now=118, lease_seconds=10)
+    assert second is not None
+    assert not queue.renew(first, now=119, lease_seconds=10)
+    assert queue.renew(second, now=119, lease_seconds=10)
+    assert queue.finish(second, error=None)
+    assert not queue.renew(second, now=120, lease_seconds=10)
+
+
 def test_job_fails_after_three_expired_reservations(queue, profile_settings):
     job_id = uuid4()
     queue.enqueue(job_id, Profile(id=uuid4(), **profile_settings), now=400)

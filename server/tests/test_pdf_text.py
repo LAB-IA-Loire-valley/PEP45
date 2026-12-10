@@ -5,7 +5,7 @@ import pytest
 from docx import Document
 from pdf_samples import build_pdf
 
-from src.adapters.pdf_text import extract_pdf_pages
+from src.adapters.pdf_text import iter_pdf_pages
 from src.adapters.word import InvalidDocument, WordFormatter
 from src.domain.profiles import Profile
 
@@ -15,7 +15,7 @@ def test_extract_pdf_preserves_page_order_and_renders_editable_word(profile_sett
         b"BT /F1 14 Tf 50 350 Td (Complete : _____) Tj ET",
         b"BT /F1 14 Tf 50 350 Td (Deuxieme page) Tj ET",
     )
-    pages = extract_pdf_pages(source)
+    pages = list(iter_pdf_pages(source))
     assert pages == [("Complete : _____",), ("Deuxieme page",)]
 
     profile = Profile(id=uuid4(), **profile_settings)
@@ -39,9 +39,9 @@ def test_extract_pdf_preserves_page_order_and_renders_editable_word(profile_sett
 )
 def test_rejects_pdf_outside_the_supported_text_subset(source, message):
     with pytest.raises(InvalidDocument, match=message):
-        extract_pdf_pages(source)
+        list(iter_pdf_pages(source))
 
 
 def test_out_of_bounds_page_is_reported():
     with pytest.raises(InvalidDocument, match="page 3"):
-        extract_pdf_pages(build_pdf(b""), selected_pages=(3,))
+        list(iter_pdf_pages(build_pdf(b""), selected_pages=(3,)))

@@ -1,11 +1,10 @@
 import re
 
-MAX_SELECTED_PAGES = 30
 _PAGE_RANGE = re.compile(r"([0-9]{1,5})(?:\s*-\s*([0-9]{1,5}))?")
 
 
 def parse_page_selection(value: str) -> tuple[int, ...]:
-    selected: set[int] = set()
+    intervals: list[tuple[int, int]] = []
     for part in value.split(","):
         interval = _PAGE_RANGE.fullmatch(part.strip())
         if interval is None:
@@ -14,9 +13,9 @@ def parse_page_selection(value: str) -> tuple[int, ...]:
         last = int(interval[2]) if interval[2] else first
         if not 1 <= first <= last:
             raise ValueError("Les pages commencent à 1 et les plages sont croissantes.")
-        if last - first >= MAX_SELECTED_PAGES:
-            raise ValueError(f"Sélectionne au maximum {MAX_SELECTED_PAGES} pages.")
-        selected.update(range(first, last + 1))
-        if len(selected) > MAX_SELECTED_PAGES:
-            raise ValueError(f"Sélectionne au maximum {MAX_SELECTED_PAGES} pages.")
-    return tuple(sorted(selected))
+        intervals.append((first, last))
+    selected: list[int] = []
+    for first, last in sorted(intervals):
+        first_unseen = max(first, selected[-1] + 1) if selected else first
+        selected.extend(range(first_unseen, last + 1))
+    return tuple(selected)
