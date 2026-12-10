@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 import pytest
 from docx import Document
 from docx.enum.text import WD_COLOR_INDEX
+from docx.oxml.ns import qn
 from fastapi.testclient import TestClient
 from ocr_samples import build_scan
 from pdf_samples import build_pdf
@@ -94,16 +95,29 @@ def test_two_uploads_create_independent_jobs(job_app, profile_settings):
         client.delete(f"/profiles/{profile_id}")
 
 
+@pytest.mark.parametrize("letter_spacing", [0, None])
 def test_job_uses_a_temporary_profile_without_updating_the_saved_profile(
-    job_app, profile_settings
+    job_app, profile_settings, letter_spacing
 ):
     with TestClient(job_app) as client:
-        profile_id = client.post("/profiles", json=profile_settings).json()["id"]
+        profile_id = client.post(
+            "/profiles",
+            json={**profile_settings, "letter_spacing": 3, "grayscale": True},
+        ).json()["id"]
         response = client.post(
             "/adaptations/jobs",
             data={
                 "profile_id": profile_id,
-                "profile_overrides": json.dumps({"font_size": 24, "bold": False}),
+                "profile_overrides": json.dumps(
+                    {
+                        "font_size": 24,
+                        "bold": False,
+                        "uppercase": True,
+                        "letter_spacing": letter_spacing,
+                        "grayscale": False,
+                        "preserve_script": True,
+                    }
+                ),
             },
             files={"document": ("test.docx", _docx())},
         )
@@ -112,15 +126,30 @@ def test_job_uses_a_temporary_profile_without_updating_the_saved_profile(
         snapshot = job_app.state.jobs.get(job_id).profile
         assert snapshot.font_size == 24
         assert snapshot.bold is False
+        assert snapshot.uppercase is True
+        assert snapshot.letter_spacing == letter_spacing
+        assert snapshot.grayscale is False
+        assert snapshot.preserve_script is True
         assert snapshot.font == profile_settings["font"]
         assert process_next_job(job_app.state.jobs, job_app.state.job_files)
         job = client.get(response.headers["Location"]).json()
         output = Document(BytesIO(client.get(job["result_url"]).content))
         assert output.paragraphs[0].runs[0].font.size.pt == 24
         assert output.paragraphs[0].runs[0].bold is None
+        run = output.paragraphs[0].runs[0]
+        assert run.font.all_caps is True
+        spacing = run._element.rPr.find(qn("w:spacing"))
+        if letter_spacing is None:
+            assert spacing is None
+        else:
+            assert spacing.get(qn("w:val")) == "0"
         saved = client.get(f"/profiles/{profile_id}").json()
         assert saved["font_size"] == profile_settings["font_size"]
         assert saved["bold"] is True
+        assert saved["uppercase"] is False
+        assert saved["letter_spacing"] == 3
+        assert saved["grayscale"] is True
+        assert saved["preserve_script"] is False
         client.delete(f"/profiles/{profile_id}")
 
 
@@ -131,6 +160,8 @@ def test_job_uses_a_temporary_profile_without_updating_the_saved_profile(
         '{"font_size":40}',
         '{"bold":null}',
         '{"line_spacing":true}',
+        '{"letter_spacing":6}',
+        '{"uppercase":null}',
         "no json",
     ],
 )

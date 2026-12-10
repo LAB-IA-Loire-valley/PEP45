@@ -15,6 +15,10 @@ def test_profile_can_be_created_listed_updated_and_deleted(client, profile_setti
     assert client.get(url).json() == {
         "id": profile_id,
         "author": None,
+        "uppercase": False,
+        "letter_spacing": None,
+        "grayscale": False,
+        "preserve_script": False,
         **profile_settings,
     }
     assert created.json() in client.get("/profiles").json()
@@ -40,6 +44,13 @@ def test_profile_can_be_created_listed_updated_and_deleted(client, profile_setti
         ("bold", "oui"),
         ("line_spacing", 1.2),
         ("line_spacing", True),
+        ("uppercase", "oui"),
+        ("letter_spacing", -1),
+        ("letter_spacing", 6),
+        ("letter_spacing", 1.5),
+        ("letter_spacing", True),
+        ("grayscale", 1),
+        ("preserve_script", "oui"),
     ],
 )
 def test_profile_rejects_invalid_settings(client, profile_settings, field, value):
@@ -78,4 +89,25 @@ def test_author_is_saved_and_survives_updates_from_older_clients(
     cleared = client.put(url, json={**profile_settings, "author": None})
     assert cleared.status_code == 200
     assert cleared.json()["author"] is None
+    client.delete(url)
+
+
+def test_advanced_typography_persists_and_can_be_reset(client, profile_settings):
+    advanced = {
+        "uppercase": True,
+        "letter_spacing": 5,
+        "grayscale": True,
+        "preserve_script": True,
+    }
+    profile = client.post("/profiles", json={**profile_settings, **advanced})
+    assert profile.status_code == 201
+    url = f"/profiles/{profile.json()['id']}"
+    saved = client.put(url, json={**profile_settings, "font_size": 24}).json()
+    assert {key: saved[key] for key in advanced} == advanced
+
+    defaults = {**dict.fromkeys(advanced, False), "letter_spacing": None}
+    reset = client.put(url, json={**profile_settings, **defaults})
+    assert reset.status_code == 200
+    assert client.get(url).json() == reset.json()
+    assert {key: reset.json()[key] for key in advanced} == defaults
     client.delete(url)

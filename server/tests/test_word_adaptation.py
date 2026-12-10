@@ -3,6 +3,14 @@ from uuid import uuid4
 
 import pytest
 from docx import Document
+from docx.enum.style import WD_STYLE_TYPE
+from docx.enum.text import WD_COLOR_INDEX
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
+from docx.shared import RGBColor
+
+from src.adapters.word import WordFormatter
+from src.domain.profiles import ProfileSettings
 
 DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
@@ -25,6 +33,91 @@ def profile_id(client, profile_settings):
     identifier = profile.json()["id"]
     yield identifier
     client.delete(f"/profiles/{identifier}")
+
+
+def test_reconstructed_text_uses_word_capitals_and_letter_spacing(profile_settings):
+    settings = ProfileSettings(**profile_settings, uppercase=True, letter_spacing=2)
+    result = WordFormatter().format_text_pages([("Écris le prénom d’Ève.",)], settings)
+    run = Document(BytesIO(result)).paragraphs[0].runs[0]
+    assert run.text == "Écris le prénom d’Ève."
+    assert run.font.all_caps is True
+    assert run._element.rPr.find(qn("w:spacing")).get(qn("w:val")) == "40"
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_preserves_script_font_and_letter_shapes_when_requested(
+    profile_settings, enabled
+):
+    source = Document()
+    script = source.styles.add_style("Modèle d’écriture", WD_STYLE_TYPE.CHARACTER)
+    script.font.name = "Cursive standard"
+    model = source.add_paragraph()
+    model.add_run("lettre en script").font.name = "Cursive standard"
+    model.add_run(" mot en script", style=script)
+    model.add_run(" consigne ordinaire", style=script).font.name = "Arial"
+    data = BytesIO()
+    source.save(data)
+
+    settings = ProfileSettings(
+        **profile_settings, preserve_script=enabled, uppercase=True, letter_spacing=3
+    )
+    output = Document(BytesIO(WordFormatter().format(data.getvalue(), settings)))
+    direct, inherited, ordinary = output.paragraphs[0].runs
+    assert direct.font.name == ("Cursive standard" if enabled else "Luciole")
+    assert inherited.font.name == (None if enabled else "Luciole")
+    assert inherited.style.font.name == "Cursive standard"
+    assert ordinary.font.name == "Luciole"
+    for run in (direct, inherited, ordinary):
+        assert run.font.size.pt == 22
+        should_adjust_letters = not enabled or run is ordinary
+        spacing = run._element.rPr.find(qn("w:spacing"))
+        if should_adjust_letters:
+            assert run.font.all_caps is True
+            assert spacing.get(qn("w:val")) == "60"
+        else:
+            assert run.font.all_caps is None
+            assert spacing is None
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_grayscale_converts_text_colors_without_removing_highlights(
+    profile_settings, enabled
+):
+    source = Document()
+    style = source.styles.add_style("Indice", WD_STYLE_TYPE.CHARACTER)
+    style.font.color.rgb = RGBColor.from_string("FF0000")
+    paragraph = source.add_paragraph()
+    paragraph.add_run("Indice", style=style)
+    direct = paragraph.add_run(" en bleu")
+    direct.font.color.rgb = RGBColor.from_string("0000FF")
+    direct.font.highlight_color = WD_COLOR_INDEX.YELLOW
+    header = source.sections[0].header.paragraphs[0].add_run("Titre")
+    themed = OxmlElement("w:color")
+    themed.set(qn("w:val"), "FF0000")
+    themed.set(qn("w:themeColor"), "accent1")
+    header._element.get_or_add_rPr().append(themed)
+    shaded = OxmlElement("w:color")
+    shaded.set(qn("w:val"), "FFFFFF")
+    shaded.set(qn("w:themeColor"), "background1")
+    shaded.set(qn("w:themeShade"), "80")
+    paragraph.add_run(" en gris")._element.get_or_add_rPr().append(shaded)
+    data = BytesIO()
+    source.save(data)
+
+    settings = ProfileSettings(**profile_settings, grayscale=enabled)
+    output = Document(BytesIO(WordFormatter().format(data.getvalue(), settings)))
+    assert str(output.styles["Indice"].font.color.rgb) == (
+        "4C4C4C" if enabled else "FF0000"
+    )
+    run = output.paragraphs[0].runs[1]
+    assert str(run.font.color.rgb) == ("1D1D1D" if enabled else "0000FF")
+    assert run.font.highlight_color is WD_COLOR_INDEX.YELLOW
+    assert str(output.paragraphs[0].runs[2].font.color.rgb) == (
+        "808080" if enabled else "FFFFFF"
+    )
+    header_color = output.sections[0].header.paragraphs[0].runs[0].font.color
+    assert str(header_color.rgb) == ("797979" if enabled else "FF0000")
+    assert (header_color.theme_color is None) is enabled
 
 
 def adapt(client, profile_id, name, content):

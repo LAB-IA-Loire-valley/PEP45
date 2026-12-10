@@ -5,13 +5,17 @@ from zipfile import BadZipFile, ZipFile
 from docx import Document
 from docx.document import Document as WordDocument
 from docx.enum.text import WD_COLOR_INDEX
+from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
+from docx.oxml.text.font import CT_RPr
 from docx.parts.hdrftr import FooterPart, HeaderPart
 from docx.shared import Pt
 from docx.text.hyperlink import Hyperlink
 from docx.text.paragraph import Paragraph
+from docx.text.run import Run
 from lxml.etree import XMLSyntaxError
 
+from src.adapters.word_colors import apply_grayscale_text
 from src.domain.ocr import OcrPage
 from src.domain.profiles import ProfileSettings
 
@@ -20,6 +24,15 @@ DOCX_MEDIA_TYPE = (
 )
 MAX_EXPANDED_BYTES = 80 * 1024 * 1024
 MAX_ARCHIVE_ENTRIES = 2_000
+SCRIPT_FONTS = {
+    "belle allure",
+    "cursive standard",
+    "cursive standard bold",
+    "écolier",
+    "écolier court",
+    "écolier lignes",
+    "script cole",
+}
 
 
 class InvalidDocument(ValueError):
@@ -108,14 +121,84 @@ class WordFormatter:
                     for run in runs:
                         if not run.text:
                             continue
+                        run.font.size = Pt(settings.font_size)
+                        if settings.bold:
+                            run.bold = True
+                        if settings.preserve_script and _uses_script(run, paragraph):
+                            continue
                         run.font.name = settings.font
                         fonts = run._element.get_or_add_rPr().get_or_add_rFonts()
                         for attribute in ("asciiTheme", "hAnsiTheme"):
                             fonts.attrib.pop(qn(f"w:{attribute}"), None)
-                        run.font.size = Pt(settings.font_size)
-                        if settings.bold:
-                            run.bold = True
+                        if settings.uppercase:
+                            run.font.small_caps = False
+                            run.font.all_caps = True
+                        if settings.letter_spacing is not None:
+                            _set_letter_spacing(run, settings.letter_spacing)
 
+        if settings.grayscale:
+            apply_grayscale_text(document, [part.element for part in parts])
         output = BytesIO()
         document.save(output)
         return output.getvalue()
+
+
+def _uses_script(run: Run, paragraph: Paragraph) -> bool:
+    font = _latin_font(run._element.rPr)
+    if font is not None:
+        return font.casefold().strip() in SCRIPT_FONTS
+    styles = [paragraph.style]
+    if run._element.style:
+        styles.insert(0, run.style)
+    for style in styles:
+        visited = set()
+        while style is not None and style.style_id not in visited:
+            font = _latin_font(style.element.rPr)
+            if font is not None:
+                return font.casefold().strip() in SCRIPT_FONTS
+            visited.add(style.style_id)
+            style = style.base_style
+    return False
+
+
+def _latin_font(properties: CT_RPr | None) -> str | None:
+    if properties is None or properties.rFonts is None:
+        return None
+    fonts = properties.rFonts
+    return (
+        fonts.get(qn("w:asciiTheme"))
+        or fonts.get(qn("w:ascii"))
+        or fonts.get(qn("w:hAnsiTheme"))
+        or fonts.get(qn("w:hAnsi"))
+    )
+
+
+def _set_letter_spacing(run: Run, points: int) -> None:
+    properties = run._element.get_or_add_rPr()
+    spacing = properties.find(qn("w:spacing"))
+    if spacing is None:
+        spacing = OxmlElement("w:spacing")
+        properties.insert_element_before(
+            spacing,
+            "w:w",
+            "w:kern",
+            "w:position",
+            "w:sz",
+            "w:szCs",
+            "w:highlight",
+            "w:u",
+            "w:effect",
+            "w:bdr",
+            "w:shd",
+            "w:fitText",
+            "w:vertAlign",
+            "w:rtl",
+            "w:cs",
+            "w:em",
+            "w:lang",
+            "w:eastAsianLayout",
+            "w:specVanish",
+            "w:oMath",
+            "w:rPrChange",
+        )
+    spacing.set(qn("w:val"), str(Pt(points).twips))
