@@ -15,11 +15,14 @@ import { messageFrom, useJobTracking } from "./useJobTracking";
 
 type Profiles = { items: Profile[]; loading: boolean; error: string };
 const number = new Intl.NumberFormat("fr-FR");
-const allowedFileSize = 10 * 1024 * 1024;
+const allowedDocxSize = 10 * 1024 * 1024;
 
 const labels = {
   queued: ["En attente", "Le document est dans la file de traitement."],
-  running: ["Adaptation en cours", "Le document est en cours de traitement."],
+  running: [
+    "Adaptation en cours",
+    "Un manuel scanné peut demander plusieurs minutes.",
+  ],
   succeeded: [
     "Word prêt à télécharger",
     "Relisez le document adapté avant de l’utiliser.",
@@ -140,7 +143,7 @@ export function Workspace() {
     if (!/\.(pdf|docx)$/i.test(next.name)) {
       setFile(null);
       setFormError("Choisissez un fichier PDF ou DOCX.");
-    } else if (next.size > allowedFileSize) {
+    } else if (/\.docx$/i.test(next.name) && next.size > allowedDocxSize) {
       setFile(null);
       setFormError("Le fichier dépasse la limite de 10 Mio.");
     } else {
@@ -408,7 +411,7 @@ export function Workspace() {
                       <span>
                         {file
                           ? `${number.format(file.size / 1024)} Kio · Cliquer pour remplacer`
-                          : "ou le glisser ici · PDF ou DOCX, 10 Mio max."}
+                          : "ou le glisser ici · PDF ou DOCX"}
                       </span>
                     </span>
                   </label>
