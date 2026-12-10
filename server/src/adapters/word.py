@@ -16,7 +16,8 @@ from docx.text.run import Run
 from lxml.etree import XMLSyntaxError
 
 from src.adapters.word_colors import apply_grayscale_text
-from src.domain.ocr import OcrPage
+from src.adapters.word_visuals import append_source_visual
+from src.domain.ocr import OcrPage, SourceFigure
 from src.domain.profiles import ProfileSettings
 
 DOCX_MEDIA_TYPE = (
@@ -89,14 +90,11 @@ class WordFormatter:
                 )
                 notice.paragraph_format.page_break_before = page_index > 0
                 notice.paragraph_format.keep_with_next = True
-                for words in lines.lines:
-                    paragraph = document.add_paragraph()
-                    for index, word in enumerate(words):
-                        if index:
-                            paragraph.add_run(" ")
-                        run = paragraph.add_run(word.text)
-                        if word.uncertain:
-                            run.font.highlight_color = WD_COLOR_INDEX.YELLOW
+                _append_ocr_content(document, notice, lines)
+                if lines.source_visual is not None:
+                    append_source_visual(
+                        document, lines.number, lines.source_visual, settings
+                    )
                 continue
             for line_index, line in enumerate(lines):
                 paragraph = document.add_paragraph(line)
@@ -141,6 +139,43 @@ class WordFormatter:
         output = BytesIO()
         document.save(output)
         return output.getvalue()
+
+
+def _append_ocr_content(
+    document: WordDocument, previous: Paragraph, page: OcrPage
+) -> None:
+    figures = iter(
+        sorted(page.figures, key=lambda figure: (figure.box.top, figure.box.left))
+    )
+    next_figure = next(figures, None)
+    section = document.sections[-1]
+    content_width = section.page_width - section.left_margin - section.right_margin
+
+    def append_figure(figure: SourceFigure, *, followed_by_text: bool) -> None:
+        nonlocal previous
+        previous.paragraph_format.keep_with_next = True
+        previous = document.add_paragraph()
+        picture_width = min(content_width, Pt(figure.width_points))
+        previous.add_run().add_picture(BytesIO(figure.png), width=picture_width)
+        previous.paragraph_format.keep_with_next = followed_by_text
+
+    for words in page.lines:
+        line_top = min(
+            (word.box.top for word in words if word.box is not None), default=-1
+        )
+        while next_figure is not None and next_figure.box.top < line_top:
+            append_figure(next_figure, followed_by_text=True)
+            next_figure = next(figures, None)
+        previous = document.add_paragraph()
+        for index, word in enumerate(words):
+            if index:
+                previous.add_run(" ")
+            run = previous.add_run(word.text)
+            if word.uncertain:
+                run.font.highlight_color = WD_COLOR_INDEX.YELLOW
+    while next_figure is not None:
+        append_figure(next_figure, followed_by_text=False)
+        next_figure = next(figures, None)
 
 
 def _uses_script(run: Run, paragraph: Paragraph) -> bool:

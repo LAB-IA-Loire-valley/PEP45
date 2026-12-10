@@ -10,7 +10,15 @@ from pathlib import Path
 
 from pypdfium2 import PdfDocument, PdfiumError
 
-from src.domain.ocr import OcrError, OcrPage, OcrWord
+from src.adapters.pdf_figures import capture_source_visual, extract_isolated_figures
+from src.domain.ocr import (
+    OcrError,
+    OcrPage,
+    OcrWord,
+    SourceBox,
+    SourceFigure,
+    SourceVisual,
+)
 
 MIN_CONFIDENCE = 75.0
 MAX_RENDER_PIXELS = 14_000_000
@@ -29,7 +37,11 @@ def parse_tesseract_tsv(tsv: str, *, page_number: int = 1) -> OcrPage:
         line_words = []
         for row in line:
             confidence = float(row["conf"])
-            line_words.append(OcrWord(row["text"], confidence < MIN_CONFIDENCE))
+            left, top, width, height = (
+                int(row[key]) for key in ("left", "top", "width", "height")
+            )
+            box = SourceBox(left, top, left + width, top + height)
+            line_words.append(OcrWord(row["text"], confidence < MIN_CONFIDENCE, box))
         lines.append(tuple(line_words))
     return OcrPage(page_number, tuple(lines))
 
@@ -54,7 +66,9 @@ def open_pdf_ocr(source: bytes | Path) -> Iterator[Callable[[int], OcrPage]]:
             pdf.close()
 
 
-def _render_pdf_page(pdf: PdfDocument, page_number: int) -> bytes:
+def _render_pdf_page(
+    pdf: PdfDocument, page_number: int
+) -> tuple[bytes, tuple[SourceFigure, ...], SourceVisual | None]:
     try:
         with closing(pdf[page_number - 1]) as page:
             width, height = page.get_size()
@@ -70,7 +84,9 @@ def _render_pdf_page(pdf: PdfDocument, page_number: int) -> bytes:
             output = BytesIO()
             with closing(page.render(scale=scale)) as bitmap, bitmap.to_pil() as image:
                 image.save(output, format="PNG", dpi=(300, 300))
-            return output.getvalue()
+                figures = extract_isolated_figures(page, bitmap, image)
+                source_visual = capture_source_visual(image) if not figures else None
+            return output.getvalue(), figures, source_visual
     except (PdfiumError, IndexError, OSError) as error:
         raise OcrError(
             f"Impossible de rendre la page {page_number} pour l’OCR."
@@ -78,7 +94,7 @@ def _render_pdf_page(pdf: PdfDocument, page_number: int) -> bytes:
 
 
 def recognize_pdf_page(pdf: PdfDocument, page_number: int) -> OcrPage:
-    image = _render_pdf_page(pdf, page_number)
+    image, figures, source_visual = _render_pdf_page(pdf, page_number)
     command = os.getenv("PEP45_TESSERACT_BIN", "tesseract")
     try:
         result = subprocess.run(
@@ -96,4 +112,17 @@ def recognize_pdf_page(pdf: PdfDocument, page_number: int) -> OcrPage:
         raise OcrError(
             f"L’OCR de la page {page_number} a dépassé le délai maximal."
         ) from error
-    return parse_tesseract_tsv(result.stdout.decode("utf-8"), page_number=page_number)
+    page = parse_tesseract_tsv(result.stdout.decode("utf-8"), page_number=page_number)
+    if not figures:
+        return OcrPage(page.number, page.lines, source_visual=source_visual)
+    # Keep labels already visible in a recovered image from appearing twice.
+    lines = (
+        tuple(
+            word
+            for word in line
+            if word.box is None
+            or all(not figure.box.contains(word.box) for figure in figures)
+        )
+        for line in page.lines
+    )
+    return OcrPage(page.number, tuple(line for line in lines if line), figures)
