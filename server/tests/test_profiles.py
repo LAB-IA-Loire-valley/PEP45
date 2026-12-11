@@ -20,6 +20,7 @@ def test_profile_can_be_created_listed_updated_and_deleted(client, profile_setti
         "grayscale": False,
         "preserve_script": False,
         "box_source_bold": False,
+        "heading_font_size": None,
         **profile_settings,
     }
     assert created.json() in client.get("/profiles").json()
@@ -42,6 +43,7 @@ def test_profile_can_be_created_listed_updated_and_deleted(client, profile_setti
         ("font", "inconnue"),
         ("font_size", 37),
         ("font_size", 18.5),
+        ("heading_font_size", 37),
         ("bold", "oui"),
         ("line_spacing", 1.2),
         ("line_spacing", True),

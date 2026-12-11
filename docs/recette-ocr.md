@@ -15,6 +15,8 @@ Cette recette utilise la base SQLite locale par défaut. Si tu as déjà configu
 
 ## 2. Démarrer le worker avec le français
 
+Démarrer Ollama et vérifier que `ollama list` affiche `qwen3-vl:4b-instruct`, le modèle du worker par défaut. Pour isoler le comportement de Tesseract dans cette recette technique, lancer le worker avec `PEP45_QWEN_MODEL=""`.
+
 Dans un deuxième terminal, depuis la racine du dépôt, utilise le lanceur préparé dans ce workspace :
 
 ```sh
@@ -45,7 +47,7 @@ Ouvre `http://127.0.0.1:8000/docs`. Sélectionne **Try it out** pour chaque rout
 2. **POST /adaptations/jobs/pdf-preview** : envoie `storage/recette-ocr/exercice-hybride.pdf`, page `1`. L’aperçu indique que la page nécessite un OCR local. Il ne lance pas de tâche.
 3. **POST /adaptations/jobs** : choisis le même fichier, renseigne `profile_id` et `pages` à `1`. La réponse est `202`. Copie son `id`.
 4. **GET /adaptations/jobs/{job_id}** : consulte l’état jusqu’à `succeeded`. Ouvre l’adresse `result_url` dans le navigateur ou utilise **GET /adaptations/jobs/{job_id}/result**.
-5. Ouvre le DOCX. Vérifie que « Exercice de lecture » apparaît une seule fois, suivi de « Complète la phrase. » et « Le chat dort. ». Vérifie aussi Arial 24, gras, interligne 1,5 et la note indiquant qu’il s’agit d’un résultat OCR.
+5. Ouvre le DOCX. Vérifie que « Exercice de lecture » apparaît une seule fois, suivi de « Complète la phrase. » et « Le chat dort. ». Vérifie aussi Arial 24, gras et interligne 1,5. Le document commence avec le contenu de l’exercice.
 
 ## 4. Tester le cas de Michel
 
@@ -61,6 +63,6 @@ Depuis `server/`, générer un PDF de 40 pages avec une page blanche au milieu.
 PYTHONPATH=tests uv run --locked python -c 'from pathlib import Path; from ocr_samples import build_scan; p = Path("../storage/recette-ocr"); p.mkdir(parents=True, exist_ok=True); (p / "manuel-40-pages.pdf").write_bytes(build_scan(page_count=40, blank_page=20))'
 ```
 
-Dans l’atelier, importer `manuel-40-pages.pdf` et laisser **Pages à adapter** vide. Lancer une seule adaptation. Dans le Word, vérifier la présence de la page source 40 et de la note **Aucun texte détecté** à la page source 20.
+Dans l’atelier, importer `manuel-40-pages.pdf` et laisser **Pages à adapter** vide. Lancer une seule adaptation. Dans le Word, vérifier les 39 occurrences de « Complète la phrase. », le saut avant la page blanche et la reprise du texte après cette page.
 
-Pour la recette longue, générer le même type de PDF avec `build_scan(page_count=400)`. Saisir `1-400` dans **Pages à adapter** pour sélectionner toutes ces pages, ou laisser le champ vide pour traiter le fichier entier. Vérifier la dernière mention **OCR — page source 400**, puis les repères intermédiaires dans le Word. La recette utilise la numérotation physique du PDF.
+Pour la recette longue, générer le même type de PDF avec `build_scan(page_count=400)`. Saisir `1-400` dans **Pages à adapter** pour sélectionner toutes ces pages, ou laisser le champ vide pour traiter le fichier entier. Vérifier les 400 occurrences de « Complète la phrase. » dans le Word. Le champ de sélection utilise la numérotation physique du PDF.

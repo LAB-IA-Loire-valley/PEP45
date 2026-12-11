@@ -16,6 +16,6 @@ PYTHONPATH=tests .venv/bin/python -c 'from pathlib import Path; from ocr_samples
 
 ## Pages entièrement scannées
 
-Quand le moteur OCR lit une page et qu’aucune figure isolée n’a pu être récupérée, le Word ajoute **Visuel original — page source N** après le texte éditable correspondant. L’image de la page conserve les dessins, les couleurs et leur disposition pour la consultation et la relecture.
+Le Word présente le contenu adapté et les figures que le moteur a pu isoler. Pour les pages entièrement scannées, isoler les dessins et les replacer dans leur exercice reste à traiter. Le PDF brut sert de support à la relecture.
 
-Pour essayer sur le manuel de Baptiste, importer `le monde de cleo BRUT.pdf` et commencer par la page physique 9, numérotée 20 dans le manuel. Dans le Word, vérifier le texte éditable et l’image avec les deux colonnes **Féminin** et **Masculin**. Sur un traitement complet, vérifier un visuel pour chacune des 22 pages source. La reconstruction des colonnes et la réintégration individuelle des figures du scan restent à traiter.
+Pour essayer sur le manuel de Baptiste, suivre la [recette de reconstruction](recette-reconstruction-manuels.md). La page physique 9, numérotée 20 dans le manuel, contient deux rubriques éditables, **Féminin** puis **Masculin**.

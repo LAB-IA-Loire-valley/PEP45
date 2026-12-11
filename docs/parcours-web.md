@@ -4,8 +4,10 @@ Consulter la [recette des adaptations](recette-adaptations.md) pour le démarrag
 
 Le premier écran couvre l’issue #33. Il utilise React, TypeScript et Vite et réutilise le backend FastAPI local.
 
+Le logo de l’atelier est servi par l’application. Le fichier provient de [l’en-tête du site officiel des PEP Loiret](https://www.peploiret.fr/wp-content/themes/pep45/images/logo.png).
+
 1. Un client typé transmet les demandes au backend via le proxy Vite.
-2. Un seul écran permet de choisir un profil, importer un document, choisir les pages d’un PDF et suivre un traitement jusqu’au téléchargement Word.
+2. **Adapter** réunit le document et son profil. **Profils** permet de rechercher un profil par nom ou auteur, le modifier ou le sélectionner pour le document en préparation. **Suivi** présente les traitements lancés dans l’onglet et leurs téléchargements.
 3. La recette vérifie le parcours et les états d’erreur. La CI contrôle le client.
 
 ## Essayer l’interface
@@ -20,10 +22,10 @@ Le premier écran couvre l’issue #33. Il utilise React, TypeScript et Vite et 
    ```
 
 3. Ouvrir `http://127.0.0.1:5173`. Choisir un profil existant ou cliquer sur **Créer un profil**. Le [cas de recette OCR](recette-ocr.md) fournit un PDF hybride synthétique à déposer.
-4. Pour un PDF, vérifier l’aperçu si nécessaire, puis saisir les pages à traiter ou laisser le champ vide. Lancer l’adaptation et attendre « Word prêt à télécharger ».
-5. Télécharger le Word et relire le résultat. Un rechargement dans le même onglet reprend le suivi de la dernière tâche.
+4. Pour un PDF, vérifier l’aperçu si nécessaire, puis saisir les pages à traiter ou laisser le champ vide. Lancer l’adaptation. Dès que la tâche est acceptée, il est possible de préparer ou d’envoyer un autre document.
+5. Ouvrir **Suivi**. Quand le fichier est prêt, cliquer sur **Télécharger le Word**. Un rechargement dans le même onglet reprend le suivi des adaptations lancées dans celui-ci.
 
-Le parcours local couvre une adaptation à la fois par onglet. Le prototype fonctionne sans comptes ni gestion des droits. Utiliser des documents synthétiques pour la recette locale.
+Chaque adaptation garde une copie du profil utilisé au lancement. Les réglages du document en préparation restent disponibles lorsqu’on passe d’une vue à une autre. Le suivi de l’onglet conserve les identifiants, les noms de fichier et les libellés de profil. Le prototype fonctionne sans comptes ni gestion des droits. Utiliser des documents synthétiques pour la recette locale.
 
 ## Profils
 

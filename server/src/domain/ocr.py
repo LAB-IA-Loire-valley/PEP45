@@ -1,4 +1,6 @@
+from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Literal
 
 
 @dataclass(frozen=True)
@@ -30,6 +32,7 @@ class OcrWord:
     text: str
     uncertain: bool
     box: SourceBox | None = None
+    color: str | None = None
 
 
 @dataclass(frozen=True)
@@ -40,10 +43,15 @@ class SourceFigure:
 
 
 @dataclass(frozen=True)
-class SourceVisual:
-    jpeg: bytes
-    width: int
-    height: int
+class OcrParagraph:
+    words: tuple[OcrWord, ...]
+    role: Literal["body", "title", "section"] = "body"
+
+
+@dataclass(frozen=True)
+class OcrTable:
+    cells: tuple[tuple[tuple[OcrWord, ...], ...], ...]
+    column_widths: tuple[int, ...]
 
 
 @dataclass(frozen=True)
@@ -51,7 +59,11 @@ class OcrPage:
     number: int
     lines: tuple[tuple[OcrWord, ...], ...]
     figures: tuple[SourceFigure, ...] = ()
-    source_visual: SourceVisual | None = None
+    paragraphs: tuple[OcrParagraph | OcrTable, ...] | None = None
+    printed_number: str | None = None
+
+
+type PageReview = Callable[[bytes, OcrPage], OcrPage]
 
 
 class OcrError(ValueError):

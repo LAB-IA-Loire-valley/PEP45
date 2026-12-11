@@ -7,9 +7,8 @@ from docx import Document
 from docx.enum.text import WD_COLOR_INDEX
 from docx.oxml.ns import qn
 from fastapi.testclient import TestClient
-from ocr_samples import build_illustrated_page, build_scan
+from ocr_samples import build_illustrated_page, build_scan, build_vector_drawing_page
 from pdf_samples import build_pdf
-from PIL import Image
 from sqlalchemy import delete
 
 from src.adapters.database import build_engine
@@ -316,12 +315,12 @@ def test_hybrid_pdf_recovers_the_scanned_exercise_once(
         text = "\n".join(p.text for p in output.paragraphs)
         assert text.count("Exercice de lecture") == 1
         assert "Complète la phrase." in text
-        assert "OCR" in text
+        assert "OCR — page source" not in text
         assert "Le chat dort." in text
         client.delete(f"/profiles/{profile['id']}")
 
 
-def test_scanned_page_retains_its_original_visual_and_an_editable_text(
+def test_scanned_page_exports_editable_text_without_reproducing_the_raw_page(
     job_app, profile_settings, tesseract_available
 ):
     with TestClient(job_app) as client:
@@ -337,20 +336,9 @@ def test_scanned_page_retains_its_original_visual_and_an_editable_text(
         assert job["status"] == "succeeded", job["error"]
         output = Document(BytesIO(client.get(job["result_url"]).content))
         assert any(p.text == "Le chat dort." for p in output.paragraphs)
-        assert any(
-            p.text == "Visuel original — page source 1" for p in output.paragraphs
-        )
-        (picture,) = list(output.inline_shapes)
-        assert (
-            picture._inline.docPr.get("descr")
-            == "Visuel original de la page source 1 du PDF"
-        )
-        image_id = picture._inline.xpath(".//a:blip")[0].get(qn("r:embed"))
-        with Image.open(BytesIO(output.part.related_parts[image_id].blob)) as raster:
-            red, green, blue = raster.convert("RGB").getpixel(
-                (raster.width // 2, round(raster.height * 0.67))
-            )
-            assert red < 35 and green > 70 and blue > 150
+        assert not any("OCR — page source" in p.text for p in output.paragraphs)
+        assert not output.inline_shapes
+        assert not any(p.text.startswith("Visuel original") for p in output.paragraphs)
         client.delete(f"/profiles/{profile['id']}")
 
 
@@ -372,19 +360,18 @@ def test_one_request_recognizes_every_page_of_a_scanned_document(
         assert job["attempts"] == 1
         output = Document(BytesIO(client.get(job["result_url"]).content))
         paragraphs = [p.text for p in output.paragraphs]
-        assert paragraphs.count("Complète la phrase.") == 10
-        assert paragraphs.count("Le chat dort.") == 10
-        assert any("page source 10" in p and "Aucun texte" in p for p in paragraphs)
-        assert any("OCR — page source 11." in p for p in paragraphs)
-        assert (
-            sum(
-                p.paragraph_format.page_break_before is True
-                for p in output.paragraphs
-                if p.text.startswith("OCR — page source ")
-            )
-            == 10
-        )
-        assert len(output.inline_shapes) == 11
+        assert paragraphs == ["Complète la phrase.", "Le chat dort."] * 9 + [
+            "",
+            "Complète la phrase.",
+            "Le chat dort.",
+        ]
+        page_starts = [
+            p.text
+            for p in output.paragraphs
+            if p.paragraph_format.page_break_before is True
+        ]
+        assert page_starts == ["Complète la phrase."] * 8 + ["", "Complète la phrase."]
+        assert not output.inline_shapes
         client.delete(f"/profiles/{profile['id']}")
 
 
@@ -497,15 +484,22 @@ def test_one_pdf_job_accepts_and_exports_the_explicit_range_of_400_pages(
         client.delete(f"/profiles/{profile['id']}")
 
 
+@pytest.mark.parametrize(
+    ("source", "instruction", "question"),
+    [
+        (build_illustrated_page, "Observe le dessin", "Combien de sommets"),
+        (build_vector_drawing_page, "Termine le dessin", "Compte les figures"),
+    ],
+)
 def test_word_export_keeps_the_figure_between_its_instruction_and_question(
-    job_app, profile_settings, tesseract_available
+    job_app, profile_settings, tesseract_available, source, instruction, question
 ):
     with TestClient(job_app) as client:
         profile = client.post("/profiles", json=profile_settings).json()
         response = client.post(
             "/adaptations/jobs",
             data={"profile_id": profile["id"]},
-            files={"document": ("figure.pdf", build_illustrated_page())},
+            files={"document": ("figure.pdf", source())},
         )
         assert response.status_code == 202
         assert process_next_job(job_app.state.jobs, job_app.state.job_files)
@@ -517,6 +511,42 @@ def test_word_export_keeps_the_figure_between_its_instruction_and_question(
         figure_index = next(
             i for i, p in enumerate(paragraphs) if p._element.xpath(".//w:drawing")
         )
-        assert "Observe le dessin" in paragraphs[figure_index - 1].text
-        assert "Combien de sommets" in paragraphs[figure_index + 1].text
+        assert instruction in paragraphs[figure_index - 1].text
+        assert question in paragraphs[figure_index + 1].text
+        client.delete(f"/profiles/{profile['id']}")
+
+
+def test_job_uses_a_local_page_review_before_the_word_export(
+    job_app, profile_settings, tesseract_available
+):
+    from dataclasses import replace
+
+    calls = []
+
+    def review(image, page):
+        assert image.startswith(b"\x89PNG")
+        calls.append(page.number)
+        words = page.lines[1]
+        words = (*words[:-1], replace(words[-1], text="dort !"))
+        return replace(page, lines=(page.lines[0], words))
+
+    with TestClient(job_app) as client:
+        profile = client.post("/profiles", json=profile_settings).json()
+        response = client.post(
+            "/adaptations/jobs",
+            data={"profile_id": profile["id"]},
+            files={"document": ("lecture.pdf", build_scan())},
+        )
+        assert response.status_code == 202
+        assert process_next_job(
+            job_app.state.jobs, job_app.state.job_files, review_pdf_page=review
+        )
+        job = client.get(response.headers["Location"]).json()
+        assert job["status"] == "succeeded", job["error"]
+        doc = Document(BytesIO(client.get(job["result_url"]).content))
+        assert [p.text for p in doc.paragraphs] == [
+            "Complète la phrase.",
+            "Le chat dort !",
+        ]
+        assert calls == [1]
         client.delete(f"/profiles/{profile['id']}")
