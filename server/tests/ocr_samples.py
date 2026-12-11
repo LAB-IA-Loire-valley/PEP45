@@ -56,3 +56,16 @@ def build_illustrated_page() -> bytes:
     output = BytesIO()
     writer.write(output)
     return output.getvalue()
+
+
+def build_vector_drawing_page() -> bytes:
+    return build_pdf(
+        b"0.82 0.9 0.82 rg 0 0 400 400 re f "
+        b"1 1 1 rg 45 102 310 198 re f "
+        b"0 0 0 rg BT /F1 22 Tf 45 345 Td (Termine le dessin.) Tj ET "
+        b"1.2 w 0 0 0 RG 74 190 m 74 225 96 254 128 256 c S "
+        b"136 197 m 142 203 l S 136 203 m 142 197 l S "
+        b"326 205 m 324 175 306 145 277 139 c S "
+        b"246 197 m 252 203 l S 246 203 m 252 197 l S "
+        b"BT /F1 22 Tf 45 65 Td (Compte les figures.) Tj ET"
+    )

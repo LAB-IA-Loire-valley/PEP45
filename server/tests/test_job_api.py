@@ -7,11 +7,10 @@ from docx import Document
 from docx.enum.text import WD_COLOR_INDEX
 from docx.oxml.ns import qn
 from fastapi.testclient import TestClient
-from ocr_samples import build_illustrated_page, build_scan
+from ocr_samples import build_illustrated_page, build_scan, build_vector_drawing_page
 from pdf_samples import build_pdf
 from PIL import Image
 from sqlalchemy import delete
-
 from src.adapters.database import build_engine
 from src.adapters.jobs import jobs
 from src.api.main import create_app
@@ -497,15 +496,22 @@ def test_one_pdf_job_accepts_and_exports_the_explicit_range_of_400_pages(
         client.delete(f"/profiles/{profile['id']}")
 
 
+@pytest.mark.parametrize(
+    ("source", "instruction", "question"),
+    [
+        (build_illustrated_page, "Observe le dessin", "Combien de sommets"),
+        (build_vector_drawing_page, "Termine le dessin", "Compte les figures"),
+    ],
+)
 def test_word_export_keeps_the_figure_between_its_instruction_and_question(
-    job_app, profile_settings, tesseract_available
+    job_app, profile_settings, tesseract_available, source, instruction, question
 ):
     with TestClient(job_app) as client:
         profile = client.post("/profiles", json=profile_settings).json()
         response = client.post(
             "/adaptations/jobs",
             data={"profile_id": profile["id"]},
-            files={"document": ("figure.pdf", build_illustrated_page())},
+            files={"document": ("figure.pdf", source())},
         )
         assert response.status_code == 202
         assert process_next_job(job_app.state.jobs, job_app.state.job_files)
@@ -517,6 +523,6 @@ def test_word_export_keeps_the_figure_between_its_instruction_and_question(
         figure_index = next(
             i for i, p in enumerate(paragraphs) if p._element.xpath(".//w:drawing")
         )
-        assert "Observe le dessin" in paragraphs[figure_index - 1].text
-        assert "Combien de sommets" in paragraphs[figure_index + 1].text
+        assert instruction in paragraphs[figure_index - 1].text
+        assert question in paragraphs[figure_index + 1].text
         client.delete(f"/profiles/{profile['id']}")
