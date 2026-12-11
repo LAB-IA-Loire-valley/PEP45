@@ -2,7 +2,7 @@ from collections.abc import Callable, Iterator
 from ctypes import byref, c_int, c_uint
 from io import BytesIO
 
-from PIL.Image import Image, Resampling
+from PIL.Image import Image
 from pypdfium2 import PdfBitmap, PdfPage
 from pypdfium2.raw import (
     FPDF_PAGEOBJ_IMAGE,
@@ -15,19 +15,8 @@ from pypdfium2.raw import (
     FPDFPath_GetDrawMode,
     FPDFTextObj_GetTextRenderMode,
 )
-from src.domain.ocr import SourceBox, SourceFigure, SourceVisual
 
-SOURCE_VISUAL_MAX_EDGE = 1800
-
-
-def capture_source_visual(raster: Image) -> SourceVisual:
-    with raster.convert("RGB") as image:
-        image.thumbnail(
-            (SOURCE_VISUAL_MAX_EDGE, SOURCE_VISUAL_MAX_EDGE), Resampling.LANCZOS
-        )
-        output = BytesIO()
-        image.save(output, format="JPEG", quality=90, subsampling=0)
-        return SourceVisual(output.getvalue(), image.width, image.height)
+from src.domain.ocr import SourceBox, SourceFigure
 
 
 def _solid_ink(path, get_color, *, light: bool) -> bool:

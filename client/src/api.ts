@@ -8,6 +8,7 @@ export interface AdaptationSettings {
   grayscale: boolean;
   preserve_script: boolean;
   box_source_bold: boolean;
+  heading_font_size: number | null;
 }
 
 export interface Profile extends AdaptationSettings {

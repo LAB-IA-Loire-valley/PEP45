@@ -34,6 +34,7 @@ const profile = {
   grayscale: false,
   preserve_script: false,
   box_source_bold: false,
+  heading_font_size: null,
 };
 
 const queued: api.AdaptationJob = {
@@ -165,6 +166,7 @@ it("creates and selects a profile directly from an empty workspace", async () =>
     grayscale: true,
     preserve_script: true,
     box_source_bold: true,
+    heading_font_size: 26,
   };
   vi.mocked(api.listProfiles).mockResolvedValue([]);
   vi.mocked(api.createProfile).mockResolvedValue(saved);
@@ -185,6 +187,7 @@ it("creates and selects a profile directly from an empty workspace", async () =>
   await user.type(size, "22");
   await user.click(screen.getByLabelText(/mettre en gras/i));
   await user.click(screen.getByText("Typographie avancée"));
+  await user.type(screen.getByLabelText(/taille des titres de leçon/i), "26");
   await user.selectOptions(screen.getByLabelText(/interlettrage/i), "5");
   await user.click(screen.getByLabelText(/afficher en capitales/i));
   await user.click(screen.getByLabelText(/texte en nuances de gris/i));

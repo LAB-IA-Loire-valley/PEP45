@@ -4,12 +4,13 @@ from zipfile import BadZipFile, ZipFile
 
 from docx import Document
 from docx.document import Document as WordDocument
+from docx.enum.style import WD_STYLE_TYPE
 from docx.enum.text import WD_COLOR_INDEX
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.oxml.text.font import CT_RPr
 from docx.parts.hdrftr import FooterPart, HeaderPart
-from docx.shared import Pt
+from docx.shared import Emu, Mm, Pt, RGBColor
 from docx.text.hyperlink import Hyperlink
 from docx.text.paragraph import Paragraph
 from docx.text.run import Run
@@ -17,8 +18,7 @@ from lxml.etree import XMLSyntaxError
 
 from src.adapters.word_colors import apply_grayscale_text
 from src.adapters.word_emphasis import frame_source_bold
-from src.adapters.word_visuals import append_source_visual
-from src.domain.ocr import OcrPage, SourceFigure
+from src.domain.ocr import OcrPage, OcrTable, OcrWord, SourceFigure
 from src.domain.profiles import ProfileSettings
 
 DOCX_MEDIA_TYPE = (
@@ -81,23 +81,19 @@ class WordFormatter:
         self, pages: Iterable[tuple[str, ...] | OcrPage], settings: ProfileSettings
     ) -> bytes:
         document = Document()
+        section = document.sections[0]
+        section.page_width = Mm(210)
+        section.page_height = Mm(297)
+        section.left_margin = Pt(36)
+        section.right_margin = Pt(36)
+        section.top_margin = Pt(36)
+        section.bottom_margin = Pt(36)
         for page_index, lines in enumerate(pages):
             if isinstance(lines, OcrPage):
-                message = (
-                    "Relire le texte et vérifier les visuels."
-                    if lines.lines
-                    else "Aucun texte détecté. Vérifier la page et ses visuels."
-                )
-                notice = document.add_paragraph(
-                    f"OCR — page source {lines.number}. {message}"
-                )
-                notice.paragraph_format.page_break_before = page_index > 0
-                notice.paragraph_format.keep_with_next = True
-                _append_ocr_content(document, notice, lines)
-                if lines.source_visual is not None:
-                    append_source_visual(
-                        document, lines.number, lines.source_visual, settings
-                    )
+                if lines.paragraphs is not None:
+                    _append_structured_page(document, lines, new_page=page_index > 0)
+                else:
+                    _append_ocr_content(document, lines, new_page=page_index > 0)
                 continue
             for line_index, line in enumerate(lines):
                 paragraph = document.add_paragraph(line)
@@ -119,12 +115,18 @@ class WordFormatter:
             for element in part.element.iter(qn("w:p")):
                 paragraph = Paragraph(element, document)
                 paragraph.paragraph_format.line_spacing = settings.line_spacing
+                size = (
+                    settings.heading_font_size
+                    if settings.heading_font_size is not None
+                    and paragraph.style.name == TITLE_STYLE
+                    else settings.font_size
+                )
                 for item in paragraph.iter_inner_content():
                     runs = item.runs if isinstance(item, Hyperlink) else (item,)
                     for run in runs:
                         if not run.text:
                             continue
-                        run.font.size = Pt(settings.font_size)
+                        run.font.size = Pt(size)
                         if settings.bold:
                             run.bold = True
                         if settings.preserve_script and _uses_script(run, paragraph):
@@ -146,8 +148,83 @@ class WordFormatter:
         return output.getvalue()
 
 
+TITLE_STYLE = "Titre de leçon"
+SECTION_STYLE = "Rubrique d’adaptation"
+
+
+def _append_structured_page(
+    document: WordDocument, page: OcrPage, *, new_page: bool
+) -> None:
+    if TITLE_STYLE not in document.styles:
+        title = document.styles.add_style(TITLE_STYLE, WD_STYLE_TYPE.PARAGRAPH)
+        title.base_style = document.styles["Heading 1"]
+        title.font.color.rgb = RGBColor.from_string("FFFFFF")
+        title.paragraph_format.space_before = Pt(0)
+        section = document.styles.add_style(SECTION_STYLE, WD_STYLE_TYPE.PARAGRAPH)
+        section.base_style = document.styles["Heading 2"]
+        section.font.color.rgb = RGBColor.from_string("0070C0")
+    styles = {"title": TITLE_STYLE, "section": SECTION_STYLE}
+    for index, content in enumerate(page.paragraphs or ()):
+        if isinstance(content, OcrTable):
+            if index == 0 and new_page:
+                document.add_paragraph().paragraph_format.page_break_before = True
+            _append_table(document, content)
+            continue
+        paragraph = document.add_paragraph(style=styles.get(content.role))
+        if index == 0:
+            paragraph.paragraph_format.page_break_before = new_page
+        if content.role == "title":
+            shading = OxmlElement("w:shd")
+            shading.set(qn("w:fill"), "0070C0")
+            paragraph._element.get_or_add_pPr().append(shading)
+            if page.printed_number is not None:
+                paragraph.add_run(f"{page.printed_number}. ")
+        _append_words(paragraph, content.words)
+
+
+def _append_table(document: WordDocument, source: OcrTable) -> None:
+    table = document.add_table(rows=len(source.cells), cols=len(source.column_widths))
+    table.style = "Table Grid"
+    table.autofit = False
+    section = document.sections[-1]
+    width = section.page_width - section.left_margin - section.right_margin
+    total = sum(source.column_widths)
+    for column, source_width in zip(table.columns, source.column_widths, strict=True):
+        column.width = Emu(round(width * source_width / total))
+        for cell in column.cells:
+            cell.width = column.width
+    for row, original in zip(table.rows, source.cells, strict=True):
+        row._tr.get_or_add_trPr().append(OxmlElement("w:cantSplit"))
+        for cell, words in zip(row.cells, original, strict=True):
+            line: list[OcrWord] = []
+            paragraph = cell.paragraphs[0]
+            for word in words:
+                if (
+                    line
+                    and word.box
+                    and line[-1].box
+                    and word.box.top > line[-1].box.bottom
+                ):
+                    _append_words(paragraph, tuple(line))
+                    paragraph.add_run().add_break()
+                    line.clear()
+                line.append(word)
+            _append_words(paragraph, tuple(line))
+
+
+def _append_words(paragraph: Paragraph, words: tuple[OcrWord, ...]) -> None:
+    for index, word in enumerate(words):
+        if index:
+            paragraph.add_run(" ")
+        run = paragraph.add_run(word.text)
+        if word.color is not None and paragraph.style.name != TITLE_STYLE:
+            run.font.color.rgb = RGBColor.from_string(word.color)
+        if word.uncertain:
+            run.font.highlight_color = WD_COLOR_INDEX.YELLOW
+
+
 def _append_ocr_content(
-    document: WordDocument, previous: Paragraph, page: OcrPage
+    document: WordDocument, page: OcrPage, *, new_page: bool
 ) -> None:
     figures = iter(
         sorted(page.figures, key=lambda figure: (figure.box.top, figure.box.left))
@@ -155,14 +232,23 @@ def _append_ocr_content(
     next_figure = next(figures, None)
     section = document.sections[-1]
     content_width = section.page_width - section.left_margin - section.right_margin
+    previous: Paragraph | None = None
+
+    def add_paragraph() -> Paragraph:
+        nonlocal previous
+        paragraph = document.add_paragraph()
+        if previous is None and new_page:
+            paragraph.paragraph_format.page_break_before = True
+        previous = paragraph
+        return paragraph
 
     def append_figure(figure: SourceFigure, *, followed_by_text: bool) -> None:
-        nonlocal previous
-        previous.paragraph_format.keep_with_next = True
-        previous = document.add_paragraph()
+        if previous is not None:
+            previous.paragraph_format.keep_with_next = True
+        paragraph = add_paragraph()
         picture_width = min(content_width, Pt(figure.width_points))
-        previous.add_run().add_picture(BytesIO(figure.png), width=picture_width)
-        previous.paragraph_format.keep_with_next = followed_by_text
+        paragraph.add_run().add_picture(BytesIO(figure.png), width=picture_width)
+        paragraph.paragraph_format.keep_with_next = followed_by_text
 
     for words in page.lines:
         line_top = min(
@@ -171,16 +257,12 @@ def _append_ocr_content(
         while next_figure is not None and next_figure.box.top < line_top:
             append_figure(next_figure, followed_by_text=True)
             next_figure = next(figures, None)
-        previous = document.add_paragraph()
-        for index, word in enumerate(words):
-            if index:
-                previous.add_run(" ")
-            run = previous.add_run(word.text)
-            if word.uncertain:
-                run.font.highlight_color = WD_COLOR_INDEX.YELLOW
+        _append_words(add_paragraph(), words)
     while next_figure is not None:
         append_figure(next_figure, followed_by_text=False)
         next_figure = next(figures, None)
+    if previous is None:
+        add_paragraph()
 
 
 def _uses_script(run: Run, paragraph: Paragraph) -> bool:

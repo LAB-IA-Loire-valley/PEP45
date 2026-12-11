@@ -53,6 +53,7 @@ export function ProfileEditor(props: Props) {
     if (saving) return;
     const form = new FormData(event.currentTarget);
     const letterSpacing = form.get("letter_spacing");
+    const headingSize = form.get("heading_font_size");
     const formatting: AdaptationSettings = {
       font: String(form.get("font")),
       font_size: Number(form.get("font_size")),
@@ -63,6 +64,7 @@ export function ProfileEditor(props: Props) {
       grayscale: form.has("grayscale"),
       preserve_script: form.has("preserve_script"),
       box_source_bold: form.has("box_source_bold"),
+      heading_font_size: headingSize ? Number(headingSize) : null,
     };
     if (props.mode === "temporary") {
       props.onApply(formatting);
@@ -230,6 +232,25 @@ export function ProfileEditor(props: Props) {
             </section>
             <details className="advanced-typography">
               <summary>Typographie avancée</summary>
+              <div className="field">
+                <label htmlFor="edit-profile-heading-size">
+                  Taille des titres de leçon (pt)
+                </label>
+                <input
+                  id="edit-profile-heading-size"
+                  name="heading_font_size"
+                  type="number"
+                  min={14}
+                  max={36}
+                  step={1}
+                  defaultValue={typography?.heading_font_size ?? ""}
+                  aria-describedby="profile-heading-size-hint"
+                />
+                <p className="field-hint" id="profile-heading-size-hint">
+                  S’applique aux titres reconstruits depuis un PDF. Vide,
+                  reprend la taille du texte.
+                </p>
+              </div>
               <div className="field">
                 <label htmlFor="edit-profile-letter-spacing">
                   Interlettrage
