@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
@@ -60,6 +61,9 @@ class OcrPage:
     figures: tuple[SourceFigure, ...] = ()
     paragraphs: tuple[OcrParagraph | OcrTable, ...] | None = None
     printed_number: str | None = None
+
+
+type PageReview = Callable[[bytes, OcrPage], OcrPage]
 
 
 class OcrError(ValueError):

@@ -1,4 +1,5 @@
 import logging
+import os
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from threading import Event, Thread
@@ -10,10 +11,11 @@ from src.adapters.database import build_engine
 from src.adapters.job_files import JobFiles
 from src.adapters.jobs import JobQueue
 from src.adapters.ocr import open_pdf_ocr
+from src.adapters.ollama_vision import DEFAULT_QWEN_MODEL, OllamaPageReviewer
 from src.adapters.pdf_text import iter_pdf_pages
 from src.adapters.word import DocumentTooLarge, InvalidDocument, WordFormatter
 from src.domain.jobs import Claim, SourceFormat
-from src.domain.ocr import OcrError
+from src.domain.ocr import OcrError, PageReview
 
 logger = logging.getLogger(__name__)
 LEASE_SECONDS = 300
@@ -45,7 +47,11 @@ def _keep_lease(
 
 
 def process_next_job(
-    queue: JobQueue, files: JobFiles, *, now: float | None = None
+    queue: JobQueue,
+    files: JobFiles,
+    *,
+    now: float | None = None,
+    review_pdf_page: PageReview | None = None,
 ) -> bool:
     started_at = time() if now is None else now
     started_elapsed = monotonic()
@@ -62,7 +68,10 @@ def process_next_job(
             source = files.source_path(claim.id, claim.source_format)
             formatter = WordFormatter()
             if claim.source_format is SourceFormat.PDF:
-                with source.open("rb") as stream, open_pdf_ocr(source) as recognize:
+                with (
+                    source.open("rb") as stream,
+                    open_pdf_ocr(source, review_page=review_pdf_page) as recognize,
+                ):
                     pages = iter_pdf_pages(
                         stream, selected_pages=claim.selected_pages, recognize=recognize
                     )
@@ -86,10 +95,12 @@ def main() -> None:
     engine = build_engine()
     queue = JobQueue(engine)
     files = JobFiles()
+    model = os.getenv("PEP45_QWEN_MODEL", DEFAULT_QWEN_MODEL).strip()
+    review_pdf_page = OllamaPageReviewer(model) if model else None
     try:
         while True:
             try:
-                if process_next_job(queue, files):
+                if process_next_job(queue, files, review_pdf_page=review_pdf_page):
                     continue
             except OperationalError:
                 logger.warning("Base indisponible, nouvelle tentative après une pause.")

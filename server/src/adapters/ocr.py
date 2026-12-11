@@ -11,6 +11,7 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 from pypdfium2 import PdfDocument, PdfiumError
+
 from src.adapters.column_layout import reconstruct_columns, reconstruct_numbered_heading
 from src.adapters.ocr_detail import color_ocr_words, enrich_ocr_paragraph
 from src.adapters.pdf_figures import extract_isolated_figures
@@ -20,6 +21,7 @@ from src.domain.ocr import (
     OcrPage,
     OcrParagraph,
     OcrWord,
+    PageReview,
     SourceBox,
     SourceFigure,
 )
@@ -51,7 +53,9 @@ def parse_tesseract_tsv(tsv: str, *, page_number: int = 1) -> OcrPage:
 
 
 @contextmanager
-def open_pdf_ocr(source: bytes | Path) -> Iterator[Callable[[int], OcrPage]]:
+def open_pdf_ocr(
+    source: bytes | Path, *, review_page: PageReview | None = None
+) -> Iterator[Callable[[int], OcrPage]]:
     pdf = None
 
     def recognize(page_number: int) -> OcrPage:
@@ -61,7 +65,9 @@ def open_pdf_ocr(source: bytes | Path) -> Iterator[Callable[[int], OcrPage]]:
                 pdf = PdfDocument(source)
             except (PdfiumError, OSError) as error:
                 raise OcrError("Le PDF ne peut pas être ouvert pour l’OCR.") from error
-        return recognize_pdf_page(pdf, page_number)
+        if review_page is None:
+            return recognize_pdf_page(pdf, page_number)
+        return recognize_pdf_page(pdf, page_number, review_page=review_page)
 
     try:
         yield recognize
@@ -208,9 +214,13 @@ def _read_region(
     )
 
 
-def recognize_pdf_page(pdf: PdfDocument, page_number: int) -> OcrPage:
+def recognize_pdf_page(
+    pdf: PdfDocument, page_number: int, *, review_page: PageReview | None = None
+) -> OcrPage:
     image, figures, grids = _render_pdf_page(pdf, page_number)
     page = _recognize_raster(image, page_number)
+    if review_page is not None and page.lines:
+        page = review_page(image, page)
     if not figures:
         printed = None
         with Image.open(BytesIO(image)) as source, source.convert("RGB") as raster:

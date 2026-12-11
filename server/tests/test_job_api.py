@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from ocr_samples import build_illustrated_page, build_scan, build_vector_drawing_page
 from pdf_samples import build_pdf
 from sqlalchemy import delete
+
 from src.adapters.database import build_engine
 from src.adapters.jobs import jobs
 from src.api.main import create_app
@@ -512,4 +513,40 @@ def test_word_export_keeps_the_figure_between_its_instruction_and_question(
         )
         assert instruction in paragraphs[figure_index - 1].text
         assert question in paragraphs[figure_index + 1].text
+        client.delete(f"/profiles/{profile['id']}")
+
+
+def test_job_uses_a_local_page_review_before_the_word_export(
+    job_app, profile_settings, tesseract_available
+):
+    from dataclasses import replace
+
+    calls = []
+
+    def review(image, page):
+        assert image.startswith(b"\x89PNG")
+        calls.append(page.number)
+        words = page.lines[1]
+        words = (*words[:-1], replace(words[-1], text="dort !"))
+        return replace(page, lines=(page.lines[0], words))
+
+    with TestClient(job_app) as client:
+        profile = client.post("/profiles", json=profile_settings).json()
+        response = client.post(
+            "/adaptations/jobs",
+            data={"profile_id": profile["id"]},
+            files={"document": ("lecture.pdf", build_scan())},
+        )
+        assert response.status_code == 202
+        assert process_next_job(
+            job_app.state.jobs, job_app.state.job_files, review_pdf_page=review
+        )
+        job = client.get(response.headers["Location"]).json()
+        assert job["status"] == "succeeded", job["error"]
+        doc = Document(BytesIO(client.get(job["result_url"]).content))
+        assert [p.text for p in doc.paragraphs] == [
+            "Complète la phrase.",
+            "Le chat dort !",
+        ]
+        assert calls == [1]
         client.delete(f"/profiles/{profile['id']}")
