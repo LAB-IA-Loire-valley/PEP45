@@ -51,6 +51,7 @@ const queued: api.AdaptationJob = {
 beforeEach(() => {
   vi.resetAllMocks();
   sessionStorage.clear();
+  window.history.replaceState(null, "", "/");
   vi.mocked(api.listProfiles).mockResolvedValue([profile]);
 });
 
@@ -63,6 +64,19 @@ Object.assign(HTMLDialogElement.prototype, {
   },
 });
 afterEach(cleanup);
+
+it("identifies the workshop with a link to the official PEP Loiret website", async () => {
+  render(<Workspace />);
+  const link = screen.getByRole("link", { name: /les pep 45/i });
+  expect(link.getAttribute("href")).toBe("https://www.peploiret.fr/");
+  expect(within(link).getByRole("img", { name: /les pep 45/i })).toBeTruthy();
+  expect(
+    screen.getByRole("link", { name: /service pla.net/i }).getAttribute("href"),
+  ).toBe(
+    "https://www.peploiret.fr/esms/plateforme-adaptation-numerique-transition/",
+  );
+  await screen.findByRole("option", { name: /lecture confort/i });
+});
 
 it("shows the profile name and author, and handles profiles with no author", async () => {
   vi.mocked(api.listProfiles).mockResolvedValue([
@@ -116,6 +130,7 @@ it("prepares a PDF and offers the Word download after successful processing", as
     pages: "2",
     isbnEan: "",
   });
+  await user.click(screen.getByRole("link", { name: /^suivi$/i }));
   expect(
     (
       await screen.findByRole("link", { name: /télécharger le word/i })
@@ -134,6 +149,7 @@ it("recovers a job after reload and lets the user retry a failed status refresh"
     });
   const user = userEvent.setup();
   render(<Workspace />);
+  await user.click(screen.getByRole("link", { name: /^suivi$/i }));
   expect(await screen.findByText("Le serveur est indisponible.")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: /réessayer le suivi/i }));
   expect(await screen.findByText("L’OCR local est indisponible.")).toBeTruthy();
@@ -143,6 +159,75 @@ it("recovers a job after reload and lets the user retry a failed status refresh"
   await waitFor(() =>
     expect(sessionStorage.getItem("pep45-active-job")).toBeNull(),
   );
+  expect(
+    screen.getByRole("heading", { name: /adapter un document/i }),
+  ).toBeTruthy();
+});
+
+it("keeps the first job visible after sending a second one and reloading", async () => {
+  const second = { ...queued, id: "job-2" };
+  vi.mocked(api.createJob)
+    .mockResolvedValueOnce(queued)
+    .mockResolvedValueOnce(second);
+  vi.mocked(api.fetchJob).mockImplementation(async (id) => ({
+    ...(id === queued.id ? queued : second),
+    status: id === queued.id ? "running" : "queued",
+  }));
+  const user = userEvent.setup();
+  const { unmount } = render(<Workspace />);
+  await screen.findByRole("option", { name: /lecture confort/i });
+  await user.selectOptions(
+    screen.getByLabelText(/profil d’adaptation/i),
+    profile.id,
+  );
+  await user.upload(
+    screen.getByLabelText(/choisir un fichier/i),
+    new File(["a"], "premier.pdf"),
+  );
+  await user.click(
+    screen.getByRole("button", { name: /lancer l’adaptation/i }),
+  );
+  await user.upload(
+    screen.getByLabelText(/changer le fichier/i),
+    new File(["b"], "second.pdf"),
+  );
+  await user.click(
+    screen.getByRole("button", { name: /lancer l’adaptation/i }),
+  );
+  await user.click(screen.getByRole("link", { name: /^suivi$/i }));
+  expect(
+    await screen.findByRole("heading", { name: "premier.pdf" }),
+  ).toBeTruthy();
+  expect(
+    await screen.findByRole("heading", { name: "second.pdf" }),
+  ).toBeTruthy();
+  expect(api.createJob).toHaveBeenCalledTimes(2);
+  unmount();
+  render(<Workspace />);
+  expect(
+    await screen.findByRole("heading", { name: "premier.pdf" }),
+  ).toBeTruthy();
+  expect(
+    await screen.findByRole("heading", { name: "second.pdf" }),
+  ).toBeTruthy();
+});
+
+it("opens the profiles view and uses a profile in the current draft", async () => {
+  const user = userEvent.setup();
+  render(<Workspace />);
+  await user.upload(
+    screen.getByLabelText(/choisir un fichier/i),
+    new File(["a"], "manuel.pdf"),
+  );
+  await user.click(screen.getByRole("link", { name: /^profils$/i }));
+  expect(
+    await screen.findByRole("heading", { name: "Lecture confort" }),
+  ).toBeTruthy();
+  await user.click(screen.getByRole("link", { name: /utiliser ce profil/i }));
+  expect(screen.getByText("manuel.pdf")).toBeTruthy();
+  expect(
+    (screen.getByLabelText(/profil d’adaptation/i) as HTMLSelectElement).value,
+  ).toBe(profile.id);
 });
 
 it("reports an empty profile list instead of offering a broken submission", async () => {

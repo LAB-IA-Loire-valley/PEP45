@@ -1,23 +1,54 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { fetchJob, type AdaptationJob } from "./api";
 
-const ACTIVE_JOB = "pep45-active-job";
+const STORAGE_KEY = "pep45-tracked-jobs";
+const LEGACY_KEY = "pep45-active-job";
 
-function saveJob(id: string | null) {
-  try {
-    if (id) sessionStorage.setItem(ACTIVE_JOB, id);
-    else sessionStorage.removeItem(ACTIVE_JOB);
-  } catch {
-    // Tracking still works in this view if the browser blocks storage.
-  }
+type JobReference = {
+  id: string;
+  documentName: string;
+  profileName: string | null;
+};
+
+export type TrackedJob = JobReference & {
+  job: AdaptationJob | null;
+  error: string;
+  refresh: number;
+};
+
+function isJobReference(value: unknown): value is JobReference {
+  if (typeof value !== "object" || value === null) return false;
+  const entry = value as Partial<JobReference>;
+  return (
+    typeof entry.id === "string" &&
+    typeof entry.documentName === "string" &&
+    (typeof entry.profileName === "string" || entry.profileName === null)
+  );
 }
 
-function readJob(): string | null {
+function readJobs(): TrackedJob[] {
   try {
-    return sessionStorage.getItem(ACTIVE_JOB);
+    const saved: unknown = JSON.parse(
+      sessionStorage.getItem(STORAGE_KEY) ?? "[]",
+    );
+    const references = Array.isArray(saved) ? saved.filter(isJobReference) : [];
+    const legacy = sessionStorage.getItem(LEGACY_KEY);
+    if (legacy && !references.some(({ id }) => id === legacy)) {
+      references.push({
+        id: legacy,
+        documentName: "Adaptation précédente",
+        profileName: null,
+      });
+    }
+    return references.map((job) => ({
+      ...job,
+      job: null,
+      error: "",
+      refresh: 0,
+    }));
   } catch {
-    return null;
+    return [];
   }
 }
 
@@ -27,54 +58,90 @@ export function messageFrom(error: unknown): string {
     : "Une erreur est survenue. Réessayez.";
 }
 
+export function isActive(job: TrackedJob) {
+  return (
+    !job.error &&
+    (!job.job || job.job.status === "queued" || job.job.status === "running")
+  );
+}
+
+type JobUpdate = Pick<TrackedJob, "job" | "error">;
+
 export function useJobTracking() {
-  const [id, setId] = useState(readJob);
-  const [job, setJob] = useState<AdaptationJob | null>(null);
-  const [error, setError] = useState("");
-  const [retry, setRetry] = useState(0);
+  const [items, setItems] = useState(readJobs);
 
   useEffect(() => {
-    if (!id) return;
+    try {
+      const references = items.map(({ id, documentName, profileName }) => ({
+        id,
+        documentName,
+        profileName,
+      }));
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(references));
+      sessionStorage.removeItem(LEGACY_KEY);
+    } catch {
+      // The current view can track jobs when browser storage is unavailable.
+    }
+  }, [items]);
+
+  const report = useCallback((id: string, update: JobUpdate) => {
+    setItems((previous) =>
+      previous.map((entry) =>
+        entry.id === id ? { ...entry, ...update } : entry,
+      ),
+    );
+  }, []);
+
+  return {
+    items,
+    report,
+    track(job: AdaptationJob, documentName: string, profileName: string) {
+      setItems((previous) => [
+        { id: job.id, job, documentName, profileName, error: "", refresh: 0 },
+        ...previous.filter((entry) => entry.id !== job.id),
+      ]);
+    },
+    retry(id: string) {
+      setItems((previous) =>
+        previous.map((entry) =>
+          entry.id === id
+            ? { ...entry, error: "", refresh: entry.refresh + 1 }
+            : entry,
+        ),
+      );
+    },
+  };
+}
+
+export function useJobPolling(
+  id: string,
+  refresh: number,
+  report: (id: string, update: JobUpdate) => void,
+) {
+  useEffect(() => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
-    async function refresh(jobId: string) {
+    let latest: AdaptationJob | null = null;
+
+    async function poll() {
       try {
-        const next = await fetchJob(jobId, controller.signal);
+        latest = await fetchJob(id, controller.signal);
         if (controller.signal.aborted) return;
-        setJob(next);
-        if (next.status === "queued" || next.status === "running") {
-          timer = setTimeout(() => void refresh(jobId), 1500);
+        report(id, { job: latest, error: "" });
+        if (latest.status === "queued" || latest.status === "running") {
+          timer = setTimeout(() => void poll(), 1500);
         }
       } catch (failure) {
-        if (!controller.signal.aborted) setError(messageFrom(failure));
+        if (!controller.signal.aborted) {
+          report(id, { job: latest, error: messageFrom(failure) });
+        }
       }
     }
-    void refresh(id);
+
+    void poll();
     return () => {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [id, retry]);
-
-  return {
-    id,
-    job,
-    error,
-    track(next: AdaptationJob) {
-      setError("");
-      setJob(next);
-      setId(next.id);
-      saveJob(next.id);
-    },
-    retry() {
-      setError("");
-      setRetry((previous) => previous + 1);
-    },
-    reset() {
-      setId(null);
-      setJob(null);
-      setError("");
-      saveJob(null);
-    },
-  };
+  }, [id, refresh, report]);
 }
