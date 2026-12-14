@@ -1,0 +1,62 @@
+# Relecture et reconstruction des exercices sur la RTX
+
+Recette du 14 décembre 2026 dans l’atelier isolé. Le logiciel reçoit un PDF brut et un profil. Les Word de référence servent uniquement à mesurer le résultat après génération. Aucun contenu de manuel n'entre dans les tests de CI.
+
+## Ce qui change
+
+Dans la version précédente, le programme formait des lignes à l’échelle de la page, puis cherchait les rôles et les figures. Sur deux colonnes, la phrase de gauche et celle de droite pouvaient déjà être mélangées au moment de l’appel à Qwen.
+
+La version actuelle prend pour unité l’exercice quand ses limites sont identifiables. Par exemple, page 125 de *Maths en CE2*, le problème des billes de Mila doit se terminer par la question sur les deux enfants. L’achat des dictionnaires commence un autre problème. On vérifie les deux textes, leur ordre et leurs illustrations séparément.
+
+1. Le worker ouvre le PDF. Un texte simple peut suivre la voie rapide de pypdf. Des tracés, des colonnes détectées, un scan ou une demande de reformulation déclenchent la lecture avec positions. PDFium lit les objets, les images et les traits.
+2. Surya fournit les zones des pages complexes et le texte des scans. Sur une page mixte, les zones raster peuvent être lues séparément. Si Surya échoue, le worker garde les données natives disponibles ou utilise Tesseract en secours, avec une alerte.
+3. Chaque fragment natif est affecté à une zone. Le code regroupe les lignes dans ces zones, ordonne les problèmes numérotés et rattache les figures, cases et réponses. Il signale les divergences de nombres. Un espace proposé par la vision peut être repris quand tous les caractères correspondent.
+4. Si des exercices sont identifiés, Qwen voit leurs extraits avec le début de la consigne. Il vérifie les cases, les blancs, la présence de dessins et le cadrage. Un écart déclenche une alerte. Si la page ne se prête pas au regroupement, le parcours de classification de page et de vérification des régions reste disponible.
+5. Le passage texte de Qwen dépend du réglage **Rendre les consignes plus directes**. Le logiciel contrôle la conservation des mots, actions, nombres et blancs. Cette vérification conservatrice limite les modifications possibles.
+6. Python compose le DOCX selon le profil et inscrit les numéros de page du manuel et du document adapté lorsque la structure le permet. LibreOffice produit un aperçu local. Le logiciel recherche certaines coupures de texte, les cases absentes et des consignes de tracé sans support.
+7. Le dossier du traitement conserve la structure des pages et les corrections. Une modification de texte recompose le Word et son aperçu sans appel aux modèles. Une validation seule enregistre la page relue. Une ancienne révision ne peut pas écraser une correction plus récente.
+
+## À reproduire dans l’atelier
+
+Ouvrir [l’atelier de recette](http://127.0.0.1:15182). Si le tunnel est fermé, exécuter la commande suivante sur le poste et garder le terminal ouvert.
+
+```sh
+ssh -p 43 -N -L 127.0.0.1:15182:127.0.0.1:5182 nathan@10.0.18.215
+```
+
+1. Dans **Adapter**, importer le PDF brut de *Maths en CE2* et choisir **Florence — exercices**. Pour un contrôle court, saisir `3,4,11`. Pour reproduire la mesure, utiliser `1-12`.
+2. Dans **Suivi**, ouvrir **Relire**. Sur la page 3 du PDF, comparer le cercle de la page imprimée 124 et les cinq cases dans **Aperçu du Word**. La sélection des pages adaptées permet de voir la suite.
+3. Sur la page 4, vérifier que les problèmes 1 et 2 restent distincts. Sur la page 11, contrôler les quatre blancs avant « cL ».
+4. Sur une copie de test, utiliser **Corriger**, modifier un texte et **Enregistrer**. Vérifier le nouvel aperçu et le Word téléchargé. Cliquer sur **Valider cette page** après relecture. Le statut global est validé quand toutes les pages sont relues.
+5. Pour une ancienne adaptation sans données de relecture, soumettre à nouveau la source. Les tableaux et les illustrations se retouchent dans le Word téléchargé. Une modification dans Word ne remonte pas dans l’atelier.
+
+## Résultats et limites
+
+Le serveur utilise Surya 2.5 et le modèle local identifié par le tag Ollama `qwen4:35b-a3b-q4_K_M` pour la vision et le texte. Les mesures couvrent la soumission par API, le worker, l’aperçu et le téléchargement. Le script interroge le serveur toutes les trois secondes. Les cas ont été lancés en série.
+
+| Profil et PDF | Pages physiques | Durée observée | Contrôles dans le DOCX |
+| --- | --- | ---: | --- |
+| Florence, *Maths en CE2* | 1 à 12 | 177,6 s | Les 16 énoncés restent complets. On retrouve les deux serpents, le cercle légendé, cinq cases et quatre blancs avant « cL » page 132. Le logiciel signale 11 pages source. |
+| Paul, *Lecture Piano* | 1 | 15,1 s | Sept consignes. Dix blancs éditables pour les exercices 3 à 5. La ligne de l’exercice 2 est conservée en image. Un espace parasite subsiste dans « cor b ». |
+| Lucie, *Pilotis* | 1 | 15,1 s | Trois tableaux éditables. Les exercices à relier gardent les deux listes dans un extrait visuel. Des caractères isolés restent à retirer. |
+| Baptiste, *Le monde de Cléo* | 4 et 20 | 18,1 s | Quatre tableaux Word éditables, dont les cellules restent à vérifier. |
+
+Les 16 énoncés sont évalués suivant la [méthode de l’étude A6000](etude-qualite-a6000.md). L’ancienne adaptation fournie en contenait 2 d’un seul tenant. Le score mesure la continuité du texte uniquement. Les manuels ont déjà servi au développement. Il faut encore mesurer les résultats sur des pages inédites et le temps de retouche réel.
+
+Les 12 pages de Florence donnent 39 pages dans l’aperçu LibreOffice. Le DOCX demande Verdana gras 16 points. La RTX lui substitue DejaVu Sans pour l’aperçu. Vérifier la pagination dans Word avec les polices cibles et les dimensions sur un tirage à taille réelle. Le tableau de la page 131 est serré et reprend aussi des éléments visuels déjà présents dans les cellules. Des quadrillages et pictogrammes subsistent. La détection des coupures de texte ne garantit pas la proximité de toutes les illustrations et légendes.
+
+Le contrôle visuel confond parfois cases et pointillés. Il peut aussi manquer une illustration dans un groupe. Les corrections de texte ne relancent pas Qwen et les alertes visuelles initiales restent consultables. La correction et la validation ont été vérifiées dans Chromium sur un PDF synthétique, jusqu’à la lecture du DOCX téléchargé.
+
+## Configuration de recette
+
+Les deux appels à Qwen utilisent le même modèle sur la boucle locale. Le worker accepte les paramètres de l’atelier RTX ci-dessous en plus de la [configuration de Surya](recette-surya.md). L’aperçu nécessite LibreOffice sur le serveur et le contrôle de police utilise `fc-match`.
+
+```sh
+export PEP45_QWEN_MODEL=qwen4:35b-a3b-q4_K_M
+export PEP45_QWEN_PORT=11436
+export PEP45_QWEN_THINK=0
+export PEP45_QWEN_TIMEOUT_SECONDS=360
+export PEP45_QWEN_IMAGE_EDGE=1100
+```
+
+Le traitement garde les pages structurées par tâche. Changer de profil en lançant une nouvelle adaptation relance l’extraction. La reprise après interruption au milieu d’un manuel, le partage équitable de la carte entre plusieurs demandes et le débit réel sur 400 pages restent à vérifier et à développer.
