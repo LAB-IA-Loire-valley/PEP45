@@ -9,6 +9,8 @@ export interface AdaptationSettings {
   preserve_script: boolean;
   box_source_bold: boolean;
   heading_font_size: number | null;
+  black_title_banner: boolean;
+  simplify_instructions: boolean;
 }
 
 export interface Profile extends AdaptationSettings {
@@ -31,6 +33,9 @@ export interface AdaptationJob {
   attempts: number;
   error: string | null;
   result_url: string | null;
+  review_pages?: number[];
+  review_available?: boolean;
+  validated?: boolean;
 }
 
 export interface PdfPreview {
@@ -130,4 +135,38 @@ export function previewPdf(
 
 export function getResultUrl(id: string): string {
   return `/api/adaptations/jobs/${encodeURIComponent(id)}/result`;
+}
+
+export interface ReviewPage {
+  revision: string;
+  number: number;
+  label: string | null;
+  pages: number[];
+  validated: number[];
+  blocks: { index: number; text?: string; role: string }[];
+  alerts: string[];
+  preview: number;
+  warning: string;
+  output_pages: number[];
+}
+
+export function reviewPath(id: string, number: number) {
+  return "/adaptations/jobs/" + encodeURIComponent(id) + "/review/" + number;
+}
+
+export function getReview(id: string, number: number) {
+  return request<ReviewPage>(reviewPath(id, number));
+}
+
+export function saveReview(
+  id: string,
+  page: ReviewPage,
+  edits: Record<number, string>,
+  validate: boolean,
+) {
+  return request<ReviewPage>(reviewPath(id, page.number), {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ revision: page.revision, edits, validate }),
+  });
 }

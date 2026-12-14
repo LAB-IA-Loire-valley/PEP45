@@ -795,3 +795,140 @@ select:disabled {
     display: none;
   }
 }
+
+.review-dialog {
+  color: var(--ink);
+  padding: 0;
+  width: min(1440px, 96vw);
+  max-width: 96vw;
+  max-height: 96dvh;
+  border: 0;
+  border-radius: 18px;
+}
+.review-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  height: 94dvh;
+}
+.review-dialog::backdrop {
+  background: #102a4366;
+}
+.review-bar,
+.review-switch {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.review-bar {
+  padding: 14px 20px;
+  border-block: 1px solid var(--line);
+}
+.review-bar h2,
+.review-download {
+  margin-right: auto;
+}
+.review-bar select,
+.review-grid select {
+  width: auto;
+  min-height: 36px;
+  border-radius: 8px;
+  padding: 4px;
+}
+.review-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  min-height: 0;
+  flex: 1;
+  background: #eff5f9;
+  gap: 1px;
+}
+.review-grid section {
+  overflow: auto;
+  padding: 16px 20px;
+  min-width: 0;
+}
+.review-grid section + section {
+  background: white;
+}
+.review-grid img {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+}
+.review-switch {
+  margin-bottom: 12px;
+}
+.review-switch button {
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: white;
+  color: var(--muted);
+  padding: 8px;
+  font-weight: 650;
+}
+.review-switch button[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.review-warning,
+.review-figure,
+.review-dialog .form-error {
+  padding: 10px 12px;
+  font-size: 0.9rem;
+}
+.review-warning {
+  background: #fff7de;
+}
+.review-figure {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  margin-block: 10px;
+  border-radius: 6px;
+}
+.review-alerts {
+  margin-block: 12px;
+  color: #754114;
+}
+.review-alerts summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.review-field {
+  display: block;
+  margin-block: 12px;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.review-field textarea {
+  display: block;
+  width: 100%;
+  padding: 10px;
+  border: 1px solid #b2c7d7;
+  border-radius: 8px;
+  font: 1rem/1.5 inherit;
+  font-family: inherit;
+  font-size: 1rem;
+  line-height: 1.5;
+  color: var(--ink);
+  resize: vertical;
+}
+@media (max-width: 740px) {
+  .review-grid {
+    grid-template-columns: 1fr;
+    grid-template-rows: 32% 1fr;
+  }
+  .review-bar {
+    padding: 8px;
+    gap: 6px;
+  }
+  .review-grid section {
+    padding: 10px;
+  }
+  .review-bar h2 {
+    font-size: 1rem;
+  }
+  .review-dialog {
+    font-size: 0.9rem;
+  }
+}
