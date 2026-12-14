@@ -37,6 +37,7 @@ jobs = Table(
     Column("claim_id", Uuid()),
     Column("lease_until", Float()),
     Column("error", String(240)),
+    Column("review_pages", JSON(none_as_null=True)),
     Index("ix_adaptation_jobs_pending", "status", "created_at"),
 )
 MAX_ATTEMPTS = 3
@@ -55,6 +56,7 @@ def _job(row: RowMapping) -> Job:
         attempts=row.attempts,
         claim_id=row.claim_id,
         error=row.error,
+        review_pages=tuple(row.review_pages or ()),
     )
 
 
@@ -164,7 +166,9 @@ class JobQueue:
             )
         return result.rowcount == 1
 
-    def finish(self, claim: Claim, *, error: str | None) -> bool:
+    def finish(
+        self, claim: Claim, *, error: str | None, review_pages: tuple[int, ...] = ()
+    ) -> bool:
         with self.engine.begin() as connection:
             result = connection.execute(
                 update(jobs)
@@ -176,6 +180,7 @@ class JobQueue:
                 .values(
                     status=JobStatus.SUCCEEDED if error is None else JobStatus.FAILED,
                     error=error,
+                    review_pages=review_pages or None,
                     lease_until=None,
                 )
             )

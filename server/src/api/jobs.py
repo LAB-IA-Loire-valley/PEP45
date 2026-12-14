@@ -5,10 +5,11 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from src.adapters.jobs import JobQueue
 from src.adapters.pdf_text import preview_pdf_page
+from src.adapters.review import Review, image_of
 from src.adapters.word import DOCX_MEDIA_TYPE, DocumentTooLarge, InvalidDocument
 from src.api.adaptations import validate_upload
 from src.api.profiles import Repository, require_profile
@@ -29,6 +30,9 @@ class JobView(BaseModel):
     attempts: int
     error: str | None = None
     result_url: str | None = None
+    review_pages: tuple[int, ...] = ()
+    review_available: bool = False
+    validated: bool = False
 
 
 class PdfPreview(BaseModel):
@@ -137,6 +141,11 @@ def get_adaptation_job(job_id: UUID, request: Request) -> JobView:
         result_url = str(
             request.url_for("download_adaptation_result", job_id=job.id).path
         )
+    state = None
+    if job.status == JobStatus.SUCCEEDED and job.source_format == SourceFormat.PDF:
+        state = Review(
+            request.app.state.job_files.result_path(job.id, job.claim_id)
+        ).state()
     return JobView(
         id=job.id,
         status=job.status,
@@ -146,6 +155,13 @@ def get_adaptation_job(job_id: UUID, request: Request) -> JobView:
         attempts=job.attempts,
         error=job.error,
         result_url=result_url,
+        review_pages=tuple(
+            int(n) for n in state["alerts"] if int(n) not in state["validated"]
+        )
+        if state
+        else job.review_pages,
+        review_available=bool(state),
+        validated=bool(state and len(state["pages"]) == len(state["validated"])),
     )
 
 
@@ -165,6 +181,87 @@ def download_adaptation_result(job_id: UUID, request: Request) -> FileResponse:
     if job.status is not JobStatus.SUCCEEDED or job.claim_id is None:
         raise HTTPException(409, "Le résultat n’est pas disponible.")
     path = request.app.state.job_files.result_path(job.id, job.claim_id)
+    review = Review(path)
+    path = review.result(review.state())
     if not path.is_file():
         raise HTTPException(503, "Le fichier résultat est indisponible.")
     return FileResponse(path, filename="adaptation.docx", media_type=DOCX_MEDIA_TYPE)
+
+
+class ReviewChange(BaseModel):
+    revision: str
+    approved: bool = Field(alias="validate")
+    edits: dict[int, Annotated[str, Field(min_length=1, max_length=16000)]]
+
+
+def _review_context(request, job_id, number):
+    job = _require_job(request.app.state.jobs, job_id)
+    if job.status != JobStatus.SUCCEEDED or job.source_format != SourceFormat.PDF:
+        raise HTTPException(
+            409, "La relecture est disponible après le traitement du PDF."
+        )
+    files = request.app.state.job_files
+    review = Review(files.result_path(job_id, job.claim_id))
+    state = review.state()
+    if not state or number not in state["pages"]:
+        raise HTTPException(404, "Page indisponible pour cette adaptation.")
+    return job, review, state
+
+
+@router.get("/{job_id}/review/{number}")
+def read_review(request: Request, job_id: UUID, number: int):
+    _, review, state = _review_context(request, job_id, number)
+    return review.view(state, number)
+
+
+@router.get("/{job_id}/review/{number}/source")
+def source_preview(request: Request, job_id: UUID, number: int):
+    _review_context(request, job_id, number)
+    path = request.app.state.job_files.source_path(job_id, SourceFormat.PDF)
+    return Response(image_of(path, number), media_type="image/png")
+
+
+@router.get("/{job_id}/review/{number}/preview/{output_page}")
+def adapted_preview(request: Request, job_id: UUID, number: int, output_page: int):
+    _, review, state = _review_context(request, job_id, number)
+    if not 1 <= output_page <= state["preview"]:
+        raise HTTPException(404, "Page indisponible.")
+    return Response(
+        image_of(review.result(state).with_suffix(".pdf"), output_page),
+        media_type="image/png",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.put("/{job_id}/review/{number}")
+def change_review(request: Request, job_id: UUID, number: int, change: ReviewChange):
+    import fcntl
+
+    job, review, _ = _review_context(request, job_id, number)
+    with (review.root / "lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise HTTPException(
+                409, "Enregistrement en cours. Rechargez la relecture."
+            ) from exc
+        state = review.state()
+        if change.revision != state["revision"]:
+            raise HTTPException(
+                409,
+                "Une autre version existe. Rechargez la relecture avant de corriger.",
+            )
+        editable = {
+            block["index"]
+            for block in review.view(state, number)["blocks"]
+            if "text" in block
+        }
+        for index, text in change.edits.items():
+            if (
+                index not in editable
+                or not text.strip()
+                or any(ord(c) < 32 and c not in "\n\t" for c in text)
+            ):
+                raise HTTPException(422, "Correction de texte invalide.")
+        review.update(state, number, change.edits, change.approved, job.profile)
+        return review.view(state, number)

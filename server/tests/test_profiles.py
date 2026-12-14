@@ -21,6 +21,8 @@ def test_profile_can_be_created_listed_updated_and_deleted(client, profile_setti
         "preserve_script": False,
         "box_source_bold": False,
         "heading_font_size": None,
+        "black_title_banner": False,
+        "simplify_instructions": False,
         **profile_settings,
     }
     assert created.json() in client.get("/profiles").json()
@@ -44,6 +46,8 @@ def test_profile_can_be_created_listed_updated_and_deleted(client, profile_setti
         ("font_size", 37),
         ("font_size", 18.5),
         ("heading_font_size", 37),
+        ("black_title_banner", "oui"),
+        ("simplify_instructions", "oui"),
         ("bold", "oui"),
         ("line_spacing", 1.2),
         ("line_spacing", True),
@@ -102,6 +106,8 @@ def test_advanced_typography_persists_and_can_be_reset(client, profile_settings)
         "letter_spacing": 5,
         "grayscale": True,
         "preserve_script": True,
+        "black_title_banner": True,
+        "simplify_instructions": True,
     }
     profile = client.post("/profiles", json={**profile_settings, **advanced})
     assert profile.status_code == 201

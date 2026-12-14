@@ -2,6 +2,7 @@ import logging
 import os
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from threading import Event, Thread
 from time import monotonic, sleep, time
 
@@ -11,11 +12,19 @@ from src.adapters.database import build_engine
 from src.adapters.job_files import JobFiles
 from src.adapters.jobs import JobQueue
 from src.adapters.ocr import open_pdf_ocr
-from src.adapters.ollama_vision import DEFAULT_QWEN_MODEL, OllamaPageReviewer
+from src.adapters.ollama_text import OllamaInstructionAdapter
+from src.adapters.ollama_vision import (
+    DEFAULT_IMAGE_EDGE,
+    DEFAULT_QWEN_MODEL,
+    OllamaPageReviewer,
+    _generate,
+)
 from src.adapters.pdf_text import iter_pdf_pages
+from src.adapters.review import Review
+from src.adapters.surya_reader import SuryaPageReader
 from src.adapters.word import DocumentTooLarge, InvalidDocument, WordFormatter
 from src.domain.jobs import Claim, SourceFormat
-from src.domain.ocr import OcrError, PageReview
+from src.domain.ocr import OcrError, OcrPage, PageReview, RasterReader
 
 logger = logging.getLogger(__name__)
 LEASE_SECONDS = 300
@@ -52,6 +61,9 @@ def process_next_job(
     *,
     now: float | None = None,
     review_pdf_page: PageReview | None = None,
+    review_pdf_layout: PageReview | None = None,
+    read_surya: RasterReader | None = None,
+    adapt_pdf_text: Callable[[OcrPage], OcrPage] | None = None,
 ) -> bool:
     started_at = time() if now is None else now
     started_elapsed = monotonic()
@@ -63,6 +75,31 @@ def process_next_job(
     if claim is None:
         return False
 
+    review = Review(files.result_path(claim.id, claim.claim_id))
+    processed = []
+    review_pages: list[int] = []
+    simplify = claim.profile.simplify_instructions
+
+    def track_pages(
+        pages: Iterator[tuple[str, ...] | OcrPage],
+    ) -> Iterator[tuple[str, ...] | OcrPage]:
+        for ordinal, page in enumerate(pages, 1):
+            if isinstance(page, OcrPage):
+                if simplify:
+                    page = (
+                        adapt_pdf_text(page)
+                        if adapt_pdf_text is not None and review_pdf_layout is not None
+                        else replace(page, needs_layout_review=True)
+                    )
+                if page.needs_layout_review:
+                    review_pages.append(page.number)
+            number = (
+                claim.selected_pages[ordinal - 1] if claim.selected_pages else ordinal
+            )
+            processed.append(number)
+            review.store_page(number, page)
+            yield page
+
     with _keep_lease(queue, claim, clock):
         try:
             source = files.source_path(claim.id, claim.source_format)
@@ -70,22 +107,36 @@ def process_next_job(
             if claim.source_format is SourceFormat.PDF:
                 with (
                     source.open("rb") as stream,
-                    open_pdf_ocr(source, review_page=review_pdf_page) as recognize,
+                    open_pdf_ocr(
+                        source,
+                        review_page=review_pdf_page,
+                        review_layout=review_pdf_layout,
+                        read_surya=read_surya,
+                        positioned=simplify,
+                    ) as recognize,
                 ):
                     pages = iter_pdf_pages(
-                        stream, selected_pages=claim.selected_pages, recognize=recognize
+                        stream,
+                        selected_pages=claim.selected_pages,
+                        recognize=recognize,
+                        positioned=simplify,
+                        detect_columns=read_surya is not None,
                     )
-                    output = formatter.format_text_pages(pages, claim.profile)
+                    output = formatter.format_text_pages(
+                        track_pages(pages), claim.profile
+                    )
             else:
                 output = formatter.format(source.read_bytes(), claim.profile)
             files.write_result(claim.id, claim.claim_id, output)
+            if processed:
+                review_pages = list(review.start(processed, claim.profile))
         except (InvalidDocument, DocumentTooLarge, OcrError) as error:
             queue.finish(claim, error=str(error))
         except Exception as error:
-            logger.error("Adaptation %s : %s", claim.id, type(error).__name__)
+            logger.exception("Adaptation %s : %s", claim.id, type(error).__name__)
             queue.finish(claim, error="Impossible de produire le document adapté.")
         else:
-            if not queue.finish(claim, error=None):
+            if not queue.finish(claim, error=None, review_pages=tuple(review_pages)):
                 files.result_path(claim.id, claim.claim_id).unlink(missing_ok=True)
     return True
 
@@ -96,11 +147,35 @@ def main() -> None:
     queue = JobQueue(engine)
     files = JobFiles()
     model = os.getenv("PEP45_QWEN_MODEL", DEFAULT_QWEN_MODEL).strip()
-    review_pdf_page = OllamaPageReviewer(model) if model else None
+    text_model = os.getenv("PEP45_TEXT_MODEL", model).strip()
+    adapt_pdf_text = (
+        OllamaInstructionAdapter(text_model, _generate) if text_model else None
+    )
+    review_pdf_page = None
+    if model:
+        think_setting = os.getenv("PEP45_QWEN_THINK", "")
+        if think_setting not in ("", "0", "1"):
+            raise ValueError("PEP45_QWEN_THINK doit valoir 0, 1 ou rester vide.")
+        image_edge = int(os.getenv("PEP45_QWEN_IMAGE_EDGE", str(DEFAULT_IMAGE_EDGE)))
+        review_pdf_page = OllamaPageReviewer(
+            model,
+            think=None if not think_setting else think_setting == "1",
+            image_edge=image_edge,
+        )
+    review_pdf_layout = review_pdf_page.classify_layout if review_pdf_page else None
+    surya_python = os.getenv("PEP45_SURYA_PYTHON", "").strip()
+    read_surya = SuryaPageReader(surya_python) if surya_python else None
     try:
         while True:
             try:
-                if process_next_job(queue, files, review_pdf_page=review_pdf_page):
+                if process_next_job(
+                    queue,
+                    files,
+                    review_pdf_page=review_pdf_page,
+                    review_pdf_layout=review_pdf_layout,
+                    read_surya=read_surya,
+                    adapt_pdf_text=adapt_pdf_text,
+                ):
                     continue
             except OperationalError:
                 logger.warning("Base indisponible, nouvelle tentative après une pause.")

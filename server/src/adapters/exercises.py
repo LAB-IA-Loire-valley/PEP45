@@ -1,0 +1,570 @@
+"""Bind native PDF objects to visual regions before ordering a worksheet."""
+
+import re
+from dataclasses import replace
+from io import BytesIO
+
+from PIL import Image
+
+from src.adapters.ollama_layout import Block, _box
+from src.adapters.pdf_native import NativeLayer
+from src.adapters.surya_reader import _figure
+from src.domain.ocr import (
+    Exercise,
+    OcrPage,
+    OcrParagraph,
+    OcrWord,
+    SourceBox,
+    SourceFigure,
+)
+
+PROBLEM = re.compile(r"^(?:probl[èe]me|exercice|activité)\s*(\d+)\b", re.I)
+INSTRUCTION = re.compile(
+    r"^(?:\d+[.)]?\s+)?(?:coche|trace|termine|reproduis|complète|barre|calcule|écris|entoure|relie|colorie|range|utilise|observe|place|recopie|mets|remets|lis|résous|effectue|tu dois|il faut)\b",
+    re.I,
+)
+BLANK = re.compile(r"_{2,}|\.{3,}|…+")
+
+
+def _inside(box: SourceBox, zone: SourceBox) -> bool:
+    return (
+        zone.left * 2 <= box.left + box.right <= zone.right * 2
+        and zone.top * 2 <= box.top + box.bottom <= zone.bottom * 2
+    )
+
+
+def _text(block: Block) -> str:
+    return (
+        " ".join(w.text for w in block.words) if isinstance(block, OcrParagraph) else ""
+    )
+
+
+def _rows(words: list[OcrWord]):
+    lines = []
+    for word in sorted(words, key=lambda word: word.box.bottom):
+        box = word.box
+        if not lines or box.bottom - lines[-1][0].box.bottom > max(
+            3, (box.bottom - box.top) * 0.55
+        ):
+            lines.append([])
+        lines[-1].append(word)
+    return [sorted(row, key=lambda w: w.box.left) for row in lines]
+
+
+def _phrase(words: list[OcrWord], hint: str) -> str:
+    text = " ".join(word.text for row in _rows(words) for word in row)
+    text = re.sub(r"\[\s*([^\]]*?)\s*\]", r"[\1]", text)
+    text = re.sub(r"\s+([,.\-])", r"\1", text)
+
+    def compact(value):
+        return "".join(value.split()).replace("’", "'")
+
+    if compact(text) == compact(hint):
+        letters = iter("".join(text.split()))
+        return "".join(" " if c.isspace() else next(letters) for c in hint)
+    return text
+
+
+def _rules(paths, width, height):
+    found = []
+    for box in paths:
+        if not (
+            0.03 * width <= box.right - box.left <= 0.32 * width
+            and box.bottom - box.top <= 0.006 * height
+        ):
+            continue
+        if any(
+            abs(old.left - box.left) < width * 0.006
+            and abs(old.right - box.right) < width * 0.006
+            and abs(old.top - box.top) < height * 0.006
+            for old in found
+        ):
+            continue
+        found.append(box)
+    return found
+
+
+def fill_line(words, rules, hint):
+    hints = [part.strip() for part in BLANK.split(hint)]
+    if len(hints) != len(rules) + 1:
+        hints = [""] * (len(rules) + 1)
+    parts = []
+    previous = -1
+    for rule in sorted(rules, key=lambda r: r.left):
+        segment = [
+            w for w in words if previous <= (w.box.left + w.box.right) / 2 < rule.left
+        ]
+        parts.append(_phrase(segment, hints[len(parts)]))
+        previous = rule.left
+    tail = [w for w in words if (w.box.left + w.box.right) / 2 >= previous]
+    return " ".join(chunk + " ________" for chunk in parts) + (
+        " " + _phrase(tail, hints[-1]) if tail else ""
+    )
+
+
+def _expanded(box, paths, words, width, height):
+    left, top, right, bottom = box.left, box.top, box.right, box.bottom
+    for p in paths:
+        if (
+            _inside(p, box)
+            and p.left >= box.left - width * 0.018
+            and p.right <= box.right + width * 0.018
+            and p.top >= box.top - height * 0.008
+            and p.bottom <= box.bottom + height * 0.008
+        ):
+            left, top, right, bottom = (
+                min(left, p.left),
+                min(top, p.top),
+                max(right, p.right),
+                max(bottom, p.bottom),
+            )
+    dx, dy = round(width * 0.005), round(height * 0.003)
+    top = max(0, top - dy)
+    for word in words:
+        p = word.box
+        if (
+            p.left < right
+            and p.right > left
+            and p.top < top + dy
+            and top < p.bottom < top + height * 0.02
+            and not _inside(p, box)
+        ):
+            top = p.bottom + 1
+    return SourceBox(
+        max(0, left - dx),
+        min(box.top, top),
+        min(width, right + dx),
+        min(height, bottom + dy),
+    )
+
+
+def _bounds(blocks):
+    boxes = [box for item in blocks if (box := _box(item))]
+    if boxes:
+        return SourceBox(
+            min(b.left for b in boxes),
+            min(b.top for b in boxes),
+            max(b.right for b in boxes),
+            max(b.bottom for b in boxes),
+        )
+    return None
+
+
+def _prepare(blocks):
+    prepared = []
+    for block in blocks:
+        text = _text(block)
+        match = PROBLEM.match(text)
+        if match and text[match.end() :].strip():
+            prepared.append(
+                replace(
+                    block,
+                    words=(OcrWord(match[0], False, _box(block)),),
+                    role="section",
+                )
+            )
+            text = text[match.end() :].strip()
+            block = OcrParagraph((OcrWord(text, False, _box(block)),))
+        if (
+            prepared
+            and INSTRUCTION.match(text)
+            and re.fullmatch(r"\d{1,3}", _text(prepared[-1]))
+        ):
+            number = prepared[-1]
+            first, second = _box(number), _box(block)
+            if (
+                first
+                and second
+                and first.left < second.left
+                and first.bottom > second.top
+                and first.top < second.bottom
+            ):
+                prepared.pop()
+                block = replace(
+                    block,
+                    words=(
+                        OcrWord(
+                            _text(number) + " " + text, False, _bounds([number, block])
+                        ),
+                    ),
+                )
+        prepared.append(block)
+    return prepared
+
+
+def _ordered_groups(chunks):
+    pending = []
+    for group in chunks:
+        if PROBLEM.match(_text(group[0])):
+            pending.append(group)
+        else:
+            yield from sorted(
+                pending, key=lambda part: int(PROBLEM.match(_text(part[0]))[1])
+            )
+            pending.clear()
+            yield group
+    yield from sorted(pending, key=lambda part: int(PROBLEM.match(_text(part[0]))[1]))
+
+
+def group_exercises(page: OcrPage) -> OcrPage:
+    blocks = _prepare(page.paragraphs or ())
+    chunks = []
+    for i, block in enumerate(blocks):
+        text = _text(block)
+        last = blocks[i - 1] if i else None
+        if isinstance(block, OcrParagraph) and block.label != "PageHeader":
+            if PROBLEM.match(text):
+                block = replace(block, role="section")
+            elif (
+                INSTRUCTION.match(text)
+                or re.match(r"^\d+[.)]?\s+\D", text)
+                and "?" in text
+            ):
+                block = replace(block, role="instruction")
+        start = isinstance(block, OcrParagraph) and (
+            block.role in ("section", "instruction", "title")
+            or block.label in ("Caption", "PageHeader")
+            or text.startswith("JE ")
+        )
+        # Split illustrated subquestions at their supporting picture.
+        if (
+            isinstance(block, SourceFigure)
+            and last
+            and BLANK.search(_text(last))
+            and i + 1 < len(blocks)
+            and BLANK.search(_text(blocks[i + 1]))
+        ):
+            start = True
+        if (
+            isinstance(block, OcrParagraph)
+            and block.label == "PageHeader"
+            and text.isdigit()
+            and i + 1 < len(blocks)
+        ):
+            if any(
+                isinstance(b, OcrParagraph)
+                and b.label == "PageHeader"
+                and _text(b).isupper()
+                for b in blocks[i + 1 : i + 4]
+            ):
+                continue
+        if not chunks or start:
+            chunks.append([])
+        chunks[-1].append(block)
+    result = []
+    exercises = []
+    for group in _ordered_groups(chunks):
+        start = len(result)
+        result.extend(group)
+        first = group[0]
+        text = _text(first)
+        problem = PROBLEM.match(text)
+        if (
+            problem
+            and any("?" in _text(item) for item in group)
+            and not any(
+                BLANK.search(_text(item))
+                or isinstance(item, SourceFigure)
+                and item.kind == "answer"
+                for item in group
+            )
+        ):
+            result.append(
+                OcrParagraph(
+                    (OcrWord("________________", False),), "answer", "WritingLine"
+                )
+            )
+        is_task = (
+            problem
+            or isinstance(first, OcrParagraph)
+            and (first.role == "instruction" or first.label == "Caption")
+            or isinstance(first, SourceFigure)
+            and any(BLANK.search(_text(b)) for b in group)
+        )
+        if not is_task:
+            continue
+        box = _bounds(group)
+        if box:
+            number = problem or re.match(r"^(\d{1,4})\b", text)
+            exercises.append(
+                Exercise(start, len(result), box, int(number[1]) if number else None)
+            )
+    return replace(page, paragraphs=tuple(result), exercises=tuple(exercises))
+
+
+def _matching_support(blocks, raster, width_points, alerts):
+    # The gap and order between the two lists are part of the task.
+    for index in reversed(range(len(blocks))):
+        if not re.match(r"^(?:\d+[.)]?\s+)?relie\b", _text(blocks[index]), re.I):
+            continue
+        end = index + 1
+        while end < len(blocks):
+            block = blocks[end]
+            if (
+                INSTRUCTION.match(_text(block))
+                or isinstance(block, OcrParagraph)
+                and (
+                    block.label in ("PageFooter", "PageHeader")
+                    or block.role in ("section", "title")
+                )
+            ):
+                break
+            end += 1
+        content = blocks[index + 1 : end]
+        box = _bounds(content)
+        if box and len(content) >= 3 and box.right - box.left > raster.width * 0.4:
+            bounds = SourceBox(
+                max(0, box.left - 10),
+                max(0, box.top - 10),
+                min(raster.width, box.right + 10),
+                min(raster.height, box.bottom + 10),
+            )
+            blocks[index + 1 : end] = [_figure(raster, bounds, width_points, "figure")]
+            alerts.append(
+                "Exercice à relier conservé en image. Vérifier la lisibilité et les points de liaison."
+            )
+
+
+def fuse_native(
+    base: OcrPage,
+    layout: OcrPage,
+    native: NativeLayer,
+    image: bytes,
+    width_points: float,
+) -> OcrPage:
+    zones = list(layout.paragraphs or ())
+    if not zones:
+        return replace(base, needs_layout_review=True)
+    words = [w for row in native.lines for w in row if w.box]
+    remaining = set(range(len(words)))
+    selected = [[] for _ in zones]
+    alerts = list(layout.alerts)
+    source_label = None
+    with Image.open(BytesIO(image)) as raster:
+        width, height = raster.size
+        # A token belongs to one region. Prefer the tighter region on overlaps.
+        boxes = [_box(block) for block in zones]
+        for j, word in enumerate(words):
+            candidates = [i for i, b in enumerate(boxes) if b and _inside(word.box, b)]
+            if not candidates and len(word.text) <= 3:
+                # A unit or punctuation mark can protrude past an OCR box.
+                candidates = [
+                    i
+                    for i, b in enumerate(boxes)
+                    if b
+                    and isinstance(zones[i], OcrParagraph)
+                    and b.top * 2 <= word.box.top + word.box.bottom <= b.bottom * 2
+                    and b.left - width * 0.012
+                    <= (word.box.left + word.box.right) / 2
+                    <= b.right + width * 0.012
+                ]
+            if candidates:
+                index = min(
+                    candidates,
+                    key=lambda i: (
+                        (boxes[i].right - boxes[i].left)
+                        * (boxes[i].bottom - boxes[i].top)
+                    ),
+                )
+                selected[index].append(word)
+                remaining.remove(j)
+        result = []
+        rules = _rules(native.paths, width, height)
+        for block, box, items in zip(zones, boxes, selected, strict=True):
+            if not box:
+                result.append(block)
+                continue
+            if isinstance(block, SourceFigure):
+                bounds = _expanded(box, native.paths, words, width, height)
+                if (
+                    block.kind == "formula"
+                    and items
+                    and any("=" in w.text for w in items)
+                ):
+                    items.extend(
+                        OcrWord("________", False, r) for r in rules if _inside(r, box)
+                    )
+                    result.append(
+                        OcrParagraph(
+                            (OcrWord(_phrase(items, ""), False, box),), "answer"
+                        )
+                    )
+                else:
+                    result.append(_figure(raster, bounds, width_points, block.kind))
+                continue
+            if not isinstance(block, OcrParagraph):
+                result.append(block)
+                continue
+            hint = _text(block)
+            if block.label == "PageFooter" and hint.isdigit():
+                source_label = (
+                    items[0].text
+                    if len(items) == 1 and items[0].text.isdigit()
+                    else hint
+                )
+                continue
+            if not items:
+                result.append(block)
+                alerts.append("Texte lu sur l’image à vérifier.")
+                continue
+            if any(_inside(area, box) for area in native.raster_regions):
+                result.append(block)
+                alerts.append("Caractères non extractibles dans un bloc.")
+                continue
+            blanks = [
+                r
+                for r in rules
+                if _inside(r, box)
+                and any(
+                    w.box.left < r.left
+                    and abs(w.box.bottom - r.bottom) < height * 0.019
+                    for w in items
+                )
+            ]
+            if (
+                INSTRUCTION.match(hint)
+                or len(blanks) == 1
+                and not BLANK.search(hint)
+                and not re.search(r"[:=]", hint)
+            ):
+                blanks = []
+            if (
+                len(blanks) > 1
+                and block.label == "Text"
+                and max(r.top for r in blanks) - min(r.top for r in blanks)
+                < height * 0.01
+            ):
+                text = fill_line(items, blanks, hint)
+                if len(BLANK.sub("", hint).split()) > len(
+                    text.replace("________", "").split()
+                ):
+                    alerts.append("Syllabe ou début de mot à vérifier.")
+                    result.append(_figure(raster, box, width_points, "answer"))
+                else:
+                    result.append(
+                        OcrParagraph(
+                            (OcrWord(text, False, box),), "answer", block.label
+                        )
+                    )
+                continue
+            if (
+                blanks
+                and block.label == "Text"
+                and not any(BLANK.search(w.text) for w in items)
+            ):
+                items.extend(OcrWord("________", False, r) for r in blanks)
+            text = _phrase(items, hint)
+            if block.label == "Checkbox":
+                text = hint[0] + " " + text
+            if re.findall(r"\d+", text) != re.findall(r"\d+", hint):
+                alerts.append("Nombres à vérifier entre le PDF et la lecture visuelle.")
+            role = block.role
+            if role == "title" and (PROBLEM.match(text) or INSTRUCTION.match(text)):
+                role = "section"
+            if text.startswith("JE "):
+                role = "section"
+            if (
+                role == "title"
+                and base.printed_number
+                and base.paragraphs
+                and _text(base.paragraphs[0]) == text
+            ):
+                layout = replace(layout, printed_number=base.printed_number)
+            result.append(OcrParagraph((OcrWord(text, False, box),), role, block.label))
+
+        # Keep geometric workspaces missed by the visual model.
+        for figure in base.figures:
+            if any(
+                isinstance(b, SourceFigure)
+                and _inside(b.box, figure.box)
+                and b.box.bottom - b.box.top
+                > 0.38 * (figure.box.bottom - figure.box.top)
+                for b in result
+            ):
+                continue
+            if any(
+                isinstance(b, SourceFigure)
+                and b.box.overlaps(figure.box)
+                and b.box.right - b.box.left
+                > 0.45 * (figure.box.right - figure.box.left)
+                for b in result
+            ):
+                continue
+            if any(
+                isinstance(b, OcrParagraph)
+                and _box(b)
+                and _inside(_box(b), figure.box)
+                and len(_text(b)) > 8
+                for b in result
+            ):
+                continue
+            if any(
+                w.box and figure.box.contains(w.box) and len(w.text) > 8 for w in words
+            ):
+                continue
+            offset = next(
+                (
+                    i
+                    for i, b in enumerate(result)
+                    if _box(b) and _box(b).top > figure.box.top
+                ),
+                len(result),
+            )
+            result.insert(offset, figure)
+        left = [
+            words[i]
+            for i in remaining
+            if not any(
+                isinstance(b, SourceFigure) and _inside(words[i].box, b.box)
+                for b in result
+            )
+        ]
+        for row in _rows(left):
+            if (
+                len(row) == 1
+                and row[0].text == layout.printed_number
+                and row[0].box.top < height * 0.16
+            ):
+                continue
+            alerts.append("Éléments hors des blocs détectés. Vérifier leur position.")
+            offset = next(
+                (
+                    i
+                    for i, b in enumerate(result)
+                    if _box(b) and _box(b).top > row[0].box.top
+                ),
+                len(result),
+            )
+            result.insert(offset, OcrParagraph(tuple(row)))
+        _matching_support(result, raster, width_points, alerts)
+    title = next(
+        (b for b in result if isinstance(b, OcrParagraph) and b.role == "title"), None
+    )
+    if not title and layout.printed_number:
+        header = next(
+            (
+                i
+                for i, b in enumerate(result)
+                if isinstance(b, OcrParagraph)
+                and b.label == "PageHeader"
+                and _text(b).isupper()
+                and len(_text(b)) > 3
+            ),
+            None,
+        )
+        if header is not None:
+            title = replace(result[header], role="title")
+            result[header] = title
+    if title and layout.printed_number:
+        result.insert(0, result.pop(result.index(title)))
+    return group_exercises(
+        replace(
+            layout,
+            paragraphs=tuple(result),
+            lines=tuple(p.words for p in result if isinstance(p, OcrParagraph)),
+            figures=tuple(p for p in result if isinstance(p, SourceFigure)),
+            alerts=tuple(dict.fromkeys(alerts)),
+            needs_layout_review=layout.needs_layout_review or bool(alerts),
+            source_label=source_label,
+        )
+    )

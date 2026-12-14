@@ -63,7 +63,9 @@ def _draws_image(page: PageObject, operands, operator: bytes) -> bool:
     return drawn is not None and drawn.get_object().get("/Subtype") == "/Image"
 
 
-def _read_lines(page: PageObject, number: int) -> tuple[str, ...]:
+def _read_lines(
+    page: PageObject, number: int, *, detect_columns: bool = False
+) -> tuple[str, ...]:
     stream = page.get_contents()
     if stream is not None:
         if len(stream.get_data()) > MAX_PAGE_STREAM_BYTES:
@@ -78,7 +80,23 @@ def _read_lines(page: PageObject, number: int) -> tuple[str, ...]:
             raise OcrRequired(
                 f"La page {number} contient des éléments visuels qui nécessitent un OCR local."
             )
-    text = page.extract_text()
+    # Even a PDF with no drawing operators can have independent text columns.
+    # Look for repeated baselines with widely separated text origins.
+    spans: dict[int, tuple[float, float]] = {}
+
+    def record(text, cm, tm, _font, _size):
+        if not text.strip():
+            return
+        x = tm[4] * cm[0] + tm[5] * cm[2] + cm[4]
+        y = round(tm[4] * cm[1] + tm[5] * cm[3] + cm[5])
+        left, right = spans.get(y, (x, x))
+        spans[y] = min(left, x), max(right, x)
+
+    text = page.extract_text(visitor_text=record if detect_columns else None)
+    if detect_columns:
+        gap = float(page.cropbox.width) * 0.30
+        if sum(right - left >= gap for left, right in spans.values()) >= 2:
+            raise OcrRequired(f"La page {number} nécessite une analyse des colonnes.")
     lines = tuple(line.strip() for line in text.splitlines() if line.strip())
     if not lines:
         raise OcrRequired(f"Aucun texte extractible sur la page {number}.")
@@ -110,6 +128,8 @@ def iter_pdf_pages(
     *,
     selected_pages: tuple[int, ...] | None = None,
     recognize: Callable[[int], OcrPage] | None = None,
+    positioned: bool = False,
+    detect_columns: bool = False,
 ) -> Iterator[tuple[str, ...] | OcrPage]:
     with _read_pdf(source) as reader:
         numbers = (
@@ -120,8 +140,13 @@ def iter_pdf_pages(
         if selected_pages:
             _page_at(reader, selected_pages[-1])
         for number in numbers:
+            if positioned and recognize is not None:
+                yield recognize(number)
+                continue
             try:
-                lines = _read_lines(_page_at(reader, number), number)
+                lines = _read_lines(
+                    _page_at(reader, number), number, detect_columns=detect_columns
+                )
             except OcrRequired:
                 if recognize is None:
                     raise

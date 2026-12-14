@@ -1,11 +1,13 @@
+import re
 from collections.abc import Iterable
 from io import BytesIO
 from zipfile import BadZipFile, ZipFile
 
 from docx import Document
 from docx.document import Document as WordDocument
+from docx.enum.section import WD_SECTION
 from docx.enum.style import WD_STYLE_TYPE
-from docx.enum.text import WD_COLOR_INDEX
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_COLOR_INDEX
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.oxml.text.font import CT_RPr
@@ -88,12 +90,34 @@ class WordFormatter:
         section.right_margin = Pt(36)
         section.top_margin = Pt(36)
         section.bottom_margin = Pt(36)
+        paginated = False
         for page_index, lines in enumerate(pages):
             if isinstance(lines, OcrPage):
+                paginated = paginated or bool(lines.exercises or lines.source_label)
+                if paginated:
+                    if page_index:
+                        section = document.add_section(WD_SECTION.NEW_PAGE)
+                    section.footer.is_linked_to_previous = False
+                    footer = section.footer.paragraphs[0]
+                    footer.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+                    footer.add_run(
+                        f"Manuel {lines.source_label or lines.number}  •  Adaptation "
+                    )
+                    field = OxmlElement("w:fldSimple")
+                    field.set(qn("w:instr"), "PAGE")
+                    footer._p.append(field)
+                    section.bottom_margin = Mm(23)
                 if lines.paragraphs is not None:
-                    _append_structured_page(document, lines, new_page=page_index > 0)
+                    _append_structured_page(
+                        document,
+                        lines,
+                        new_page=page_index > 0 and not paginated,
+                        black_title_banner=settings.black_title_banner,
+                    )
                 else:
-                    _append_ocr_content(document, lines, new_page=page_index > 0)
+                    _append_ocr_content(
+                        document, lines, new_page=page_index > 0 and not paginated
+                    )
                 continue
             for line_index, line in enumerate(lines):
                 paragraph = document.add_paragraph(line)
@@ -114,7 +138,12 @@ class WordFormatter:
         for part in parts:
             for element in part.element.iter(qn("w:p")):
                 paragraph = Paragraph(element, document)
-                paragraph.paragraph_format.line_spacing = settings.line_spacing
+                paragraph.paragraph_format.line_spacing = (
+                    1 if element.xpath(".//w:drawing") else settings.line_spacing
+                )
+                if settings.grayscale:
+                    for image in element.xpath(".//a:blip"):
+                        image.append(OxmlElement("a:grayscl"))
                 size = (
                     settings.heading_font_size
                     if settings.heading_font_size is not None
@@ -153,7 +182,11 @@ SECTION_STYLE = "Rubrique d’adaptation"
 
 
 def _append_structured_page(
-    document: WordDocument, page: OcrPage, *, new_page: bool
+    document: WordDocument,
+    page: OcrPage,
+    *,
+    new_page: bool,
+    black_title_banner: bool,
 ) -> None:
     if TITLE_STYLE not in document.styles:
         title = document.styles.add_style(TITLE_STYLE, WD_STYLE_TYPE.PARAGRAPH)
@@ -164,22 +197,73 @@ def _append_structured_page(
         section.base_style = document.styles["Heading 2"]
         section.font.color.rgb = RGBColor.from_string("0070C0")
     styles = {"title": TITLE_STYLE, "section": SECTION_STYLE}
+    previous = None
+    joined = {
+        i
+        for exercise in page.exercises
+        for i in range(exercise.start, exercise.end - 1)
+    }
+    starts = {unit.start for unit in page.exercises}
     for index, content in enumerate(page.paragraphs or ()):
         if isinstance(content, OcrTable):
             if index == 0 and new_page:
                 document.add_paragraph().paragraph_format.page_break_before = True
             _append_table(document, content)
+            previous = None
+            continue
+        if isinstance(content, SourceFigure):
+            if previous is not None and index not in starts:
+                previous.paragraph_format.keep_with_next = True
+            paragraph = document.add_paragraph()
+            if index == 0:
+                paragraph.paragraph_format.page_break_before = new_page
+            _append_picture(document, paragraph, content)
+            if previous is not None and content.width_points <= 70:
+                measure = re.search(
+                    r"(rayon|diamètre)\s+(?:de\s+)?(\d+(?:[.,]\d+)?)\s*(cm|mm)\b",
+                    previous.text,
+                    re.I,
+                )
+                if measure:
+                    amount = float(measure[2].replace(",", "."))
+                    radius = (
+                        amount
+                        * (10 if measure[3].lower() == "cm" else 1)
+                        / (2 if measure[1].lower() == "diamètre" else 1)
+                    )
+                    margin = Mm(min(95, radius + 5))
+                    paragraph.paragraph_format.space_before = margin
+                    paragraph.paragraph_format.space_after = margin
+            paragraph.paragraph_format.keep_with_next = index in joined
+            paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            previous = paragraph
             continue
         paragraph = document.add_paragraph(style=styles.get(content.role))
+        previous = paragraph
+        if page.exercises:
+            paragraph.paragraph_format.keep_together = True
+            paragraph.paragraph_format.keep_with_next = index in joined
         if index == 0:
             paragraph.paragraph_format.page_break_before = new_page
+        if (
+            index in starts
+            and index
+            and content.role == "section"
+            and index != min(starts)
+        ):
+            paragraph.paragraph_format.page_break_before = True
         if content.role == "title":
             shading = OxmlElement("w:shd")
-            shading.set(qn("w:fill"), "0070C0")
+            shading.set(qn("w:fill"), "000000" if black_title_banner else "0070C0")
             paragraph._element.get_or_add_pPr().append(shading)
             if page.printed_number is not None:
                 paragraph.add_run(f"{page.printed_number}. ")
         _append_words(paragraph, content.words)
+        if black_title_banner and content.role == "title":
+            paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            for run in paragraph.runs:
+                run.bold = True
+                run.font.all_caps = True
 
 
 def _append_table(document: WordDocument, source: OcrTable) -> None:
@@ -210,6 +294,8 @@ def _append_table(document: WordDocument, source: OcrTable) -> None:
                     line.clear()
                 line.append(word)
             _append_words(paragraph, tuple(line))
+    for top, left, bottom, right in source.merges:
+        table.cell(top, left).merge(table.cell(bottom, right))
 
 
 def _append_words(paragraph: Paragraph, words: tuple[OcrWord, ...]) -> None:
@@ -230,8 +316,6 @@ def _append_ocr_content(
         sorted(page.figures, key=lambda figure: (figure.box.top, figure.box.left))
     )
     next_figure = next(figures, None)
-    section = document.sections[-1]
-    content_width = section.page_width - section.left_margin - section.right_margin
     previous: Paragraph | None = None
 
     def add_paragraph() -> Paragraph:
@@ -246,8 +330,7 @@ def _append_ocr_content(
         if previous is not None:
             previous.paragraph_format.keep_with_next = True
         paragraph = add_paragraph()
-        picture_width = min(content_width, Pt(figure.width_points))
-        paragraph.add_run().add_picture(BytesIO(figure.png), width=picture_width)
+        _append_picture(document, paragraph, figure)
         paragraph.paragraph_format.keep_with_next = followed_by_text
 
     for words in page.lines:
@@ -263,6 +346,15 @@ def _append_ocr_content(
         next_figure = next(figures, None)
     if previous is None:
         add_paragraph()
+
+
+def _append_picture(
+    document: WordDocument, paragraph: Paragraph, figure: SourceFigure
+) -> None:
+    section = document.sections[-1]
+    content_width = section.page_width - section.left_margin - section.right_margin
+    picture_width = min(content_width, Pt(figure.width_points))
+    paragraph.add_run().add_picture(BytesIO(figure.png), width=picture_width)
 
 
 def _uses_script(run: Run, paragraph: Paragraph) -> bool:

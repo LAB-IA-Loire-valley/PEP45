@@ -35,6 +35,8 @@ const profile = {
   preserve_script: false,
   box_source_bold: false,
   heading_font_size: null,
+  black_title_banner: false,
+  simplify_instructions: false,
 };
 
 const queued: api.AdaptationJob = {
@@ -415,4 +417,54 @@ it("restores the saved settings before sending a job", async () => {
   );
   expect(screen.getByText(/luciole · 22 pt/i)).toBeTruthy();
   expect(screen.queryByText(/réglages ponctuels appliqués/i)).toBeNull();
+});
+it("reviews a completed PDF next to the source and validates a correction", async () => {
+  sessionStorage.setItem("pep45-active-job", "job-1");
+  vi.mocked(api.fetchJob).mockResolvedValue({
+    ...queued,
+    status: "succeeded",
+    review_available: true,
+    result_url: "/adaptations/jobs/job-1/result",
+  });
+  const page = {
+    revision: "abc",
+    pages: [2],
+    validated: [],
+    number: 2,
+    alerts: ["Vérifier la figure."],
+    blocks: [{ index: 0, text: "Calcule." }],
+    preview: false,
+  };
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(JSON.stringify(page)))
+    .mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          ...page,
+          validated: [2],
+          blocks: [{ index: 0, text: "Observe." }],
+        }),
+      ),
+    );
+  vi.stubGlobal("fetch", fetcher);
+  try {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await user.click(screen.getByRole("link", { name: /^suivi$/i }));
+    await user.click(await screen.findByRole("button", { name: "Relire" }));
+    expect(await screen.findByText("Vérifier la figure.")).toBeTruthy();
+    const area = screen.getByDisplayValue("Calcule.");
+    await user.clear(area);
+    await user.type(area, "Observe.");
+    await user.click(
+      screen.getByRole("button", { name: "Valider cette page" }),
+    );
+    expect(await screen.findByText("Adaptation validée")).toBeTruthy();
+    expect(JSON.parse(fetcher.mock.calls[1][1].body).edits).toEqual({
+      "0": "Observe.",
+    });
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

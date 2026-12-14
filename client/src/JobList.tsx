@@ -1,3 +1,4 @@
+import { ReviewPanel } from "./ReviewPanel";
 import { getResultUrl } from "./api";
 import type { TrackedJob } from "./useJobTracking";
 
@@ -64,6 +65,12 @@ export function JobList({
                     "Vérifiez le document et lancez une nouvelle adaptation."}
                 </p>
               )}
+              {status === "succeeded" && !!job?.review_pages?.length && (
+                <p className="field-hint">
+                  Mise en page à vérifier. Pages du fichier source&nbsp;
+                  {job.review_pages.join(", ")}.
+                </p>
+              )}
             </div>
             <div className="job-actions">
               <span
@@ -79,6 +86,9 @@ export function JobList({
                     ? statusLabels[status]
                     : "Récupération du statut"}
               </span>
+              {job?.review_available && (
+                <ReviewPanel job={job} onUpdate={() => onRetry(id)} />
+              )}
               {error ? (
                 <button
                   type="button"

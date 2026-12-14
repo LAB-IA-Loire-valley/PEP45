@@ -235,6 +235,7 @@ def reconstruct_tables(
                 for row in range(len(grid.rows) - 1)
             ),
             tuple(b - a for a, b in zip(grid.columns, grid.columns[1:])),
+            grid.box,
         )
         blocks.append((grid.rows[0], table))
     if not blocks:

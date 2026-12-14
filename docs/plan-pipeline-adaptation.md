@@ -1,0 +1,7 @@
+# Plan de raccordement du pipeline d’adaptation
+
+Le worker traite les pages dans l’ordre et transmet au générateur Word des blocs reliés à leur position dans le PDF. PDFium et Surya restent les sources de lecture. Les deux appels Qwen4 passent par Ollama local.
+
+1. **Récupération et contrôle visuels.** Étendre `ollama_layout.py` pour accepter des propositions de zones dont les positions sont vérifiables. Récupérer uniquement des extraits bornés du raster original. Dans un second appel, `ollama_vision.py` soumet les zones nouvelles et les éléments complexes au modèle. Tester le rejet d’une page entière, d’une zone qui masque une consigne et d’une proposition non confirmée. Garder les figures, mesures et formules source pour l’export.
+2. **Adaptation du texte.** Ajouter une option de simplification dans le profil, désactivée par défaut. Le worker appelle le modèle texte après l’analyse de la structure. Le modèle reçoit les consignes et leurs identifiants. Tester une reformulation valide et le rejet d’un changement d’action, de nombre, d’opérateur ou de blanc. Quand une proposition est rejetée, conserver la consigne et signaler la page dans le suivi.
+3. **Vérification.** Tester les trois parcours PDF natif, sans texte natif et mixte. Démarrer le pipeline dans l’atelier de recette sur la RTX et vérifier les Word produits et les appels réels. Préparer les changements pour validation avant commit.

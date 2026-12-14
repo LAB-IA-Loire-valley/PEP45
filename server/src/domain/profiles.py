@@ -47,6 +47,8 @@ class ProfileSettings(BaseModel):
     preserve_script: StrictBool = False
     box_source_bold: StrictBool = False
     heading_font_size: FontSize | None = None
+    black_title_banner: StrictBool = False
+    simplify_instructions: StrictBool = False
 
 
 class ProfileOverrides(BaseModel):
@@ -62,6 +64,8 @@ class ProfileOverrides(BaseModel):
     preserve_script: StrictBool | None = None
     box_source_bold: StrictBool | None = None
     heading_font_size: FontSize | None = None
+    black_title_banner: StrictBool | None = None
+    simplify_instructions: StrictBool | None = None
 
     @field_validator(
         "font",
@@ -72,6 +76,8 @@ class ProfileOverrides(BaseModel):
         "grayscale",
         "preserve_script",
         "box_source_bold",
+        "black_title_banner",
+        "simplify_instructions",
         mode="before",
     )
     @classmethod

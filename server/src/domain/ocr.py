@@ -2,6 +2,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
+from pydantic import Base64Bytes
+
 
 @dataclass(frozen=True)
 class SourceBox:
@@ -38,20 +40,36 @@ class OcrWord:
 @dataclass(frozen=True)
 class SourceFigure:
     box: SourceBox
-    png: bytes
+    png: Base64Bytes
     width_points: float
+    kind: Literal["figure", "formula", "answer", "table"] = "figure"
 
 
 @dataclass(frozen=True)
 class OcrParagraph:
     words: tuple[OcrWord, ...]
-    role: Literal["body", "title", "section"] = "body"
+    role: Literal["body", "title", "section", "instruction", "caption", "answer"] = (
+        "body"
+    )
+    label: str = ""
 
 
 @dataclass(frozen=True)
 class OcrTable:
     cells: tuple[tuple[tuple[OcrWord, ...], ...], ...]
     column_widths: tuple[int, ...]
+    box: SourceBox | None = None
+    merges: tuple[tuple[int, int, int, int], ...] = ()
+
+
+@dataclass(frozen=True)
+class Exercise:
+    """Half-open range of blocks belonging to one task on the source page."""
+
+    start: int
+    end: int
+    box: SourceBox
+    number: int | None = None
 
 
 @dataclass(frozen=True)
@@ -59,11 +77,17 @@ class OcrPage:
     number: int
     lines: tuple[tuple[OcrWord, ...], ...]
     figures: tuple[SourceFigure, ...] = ()
-    paragraphs: tuple[OcrParagraph | OcrTable, ...] | None = None
+    paragraphs: tuple[OcrParagraph | OcrTable | SourceFigure, ...] | None = None
     printed_number: str | None = None
+    needs_layout_review: bool = False
+    width_points: float | None = None
+    exercises: tuple[Exercise, ...] = ()
+    alerts: tuple[str, ...] = ()
+    source_label: str | None = None
 
 
 type PageReview = Callable[[bytes, OcrPage], OcrPage]
+type RasterReader = Callable[[bytes, int, float], OcrPage]
 
 
 class OcrError(ValueError):

@@ -65,6 +65,8 @@ export function ProfileEditor(props: Props) {
       preserve_script: form.has("preserve_script"),
       box_source_bold: form.has("box_source_bold"),
       heading_font_size: headingSize ? Number(headingSize) : null,
+      black_title_banner: form.has("black_title_banner"),
+      simplify_instructions: form.has("simplify_instructions"),
     };
     if (props.mode === "temporary") {
       props.onApply(formatting);
@@ -251,6 +253,14 @@ export function ProfileEditor(props: Props) {
                   reprend la taille du texte.
                 </p>
               </div>
+              <label className="profile-checkbox">
+                <input
+                  type="checkbox"
+                  name="black_title_banner"
+                  defaultChecked={typography?.black_title_banner ?? false}
+                />
+                Titres de leçon en capitales sur un bandeau noir centré
+              </label>
               <div className="field">
                 <label htmlFor="edit-profile-letter-spacing">
                   Interlettrage
@@ -312,6 +322,18 @@ export function ProfileEditor(props: Props) {
             </label>
             <p className="field-hint" id="profile-source-bold-hint">
               Dans un DOCX, adapte aussi la consigne qui désigne ces mots.
+            </p>
+            <label className="profile-checkbox">
+              <input
+                type="checkbox"
+                name="simplify_instructions"
+                aria-describedby="profile-simplify-instructions-hint"
+                defaultChecked={typography?.simplify_instructions ?? false}
+              />
+              Rendre les consignes plus directes
+            </label>
+            <p className="field-hint" id="profile-simplify-instructions-hint">
+              Pour les PDF, passe à l’impératif quand la consigne le permet.
             </p>
           </fieldset>
         </fieldset>

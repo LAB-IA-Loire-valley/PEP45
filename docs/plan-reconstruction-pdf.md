@@ -1,0 +1,8 @@
+# Plan du premier lot de reconstruction PDF
+
+Le [document de conception](conception-reconstruction-pdf.md) définit le périmètre et les manuels de recette. Chaque étape commence avec un test synthétique en échec. Les commits ciblés attendent la validation du compte rendu.
+
+1. **Conserver les blocs sur une même page.** Tester un PDF synthétique avec un titre numéroté, une consigne et un dessin vectoriel sur fond coloré. Dans `pdf_figures.py`, extraire les dessins délimités et conserver leurs petites légendes. Dans `ocr.py`, utiliser les titres PDF exploitables et construire une séquence de paragraphes, figures et tableaux. Dans `word.py`, exporter ces éléments dans le même ordre. Vérifier aussi les pages numérisées dont les tableaux étaient déjà reconstruits.
+2. **Interpréter les rôles sans réécrire les éléments.** Dans l’adaptateur Ollama, fournir au modèle les identifiants, positions, types et textes des blocs. Tester l’annotation d’une consigne, son lien avec une figure et le rejet d’un identifiant inconnu. Indiquer les associations à relire sans écrire le diagnostic dans le manuel.
+3. **Appliquer la présentation du profil.** Tester le style de titre sur le Word et la compatibilité des profils existants. Exposer le bandeau noir centré dans le formulaire et le persister par migration. Vérifier les réglages existants et la possibilité de modifier le titre dans Word.
+4. **Faire la recette.** Générer les sorties depuis les tâches de l’atelier sur un PDF natif et des manuels numérisés. Comparer les résultats aux références humaines. Vérifier les données, légendes, dessins et zones de réponse de Florence, Baptiste et Paul. Réserver un autre manuel et profil pour vérifier que les règles s’appliquent sans réglage du moteur.
