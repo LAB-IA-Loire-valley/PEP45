@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from io import BytesIO
 from uuid import UUID, uuid4
 
@@ -15,7 +16,7 @@ from src.adapters.database import build_engine
 from src.adapters.jobs import jobs
 from src.api.main import create_app
 from src.domain.jobs import SourceFormat
-from src.domain.ocr import OcrPage, OcrWord
+from src.domain.ocr import OcrPage, OcrParagraph, OcrWord
 from src.worker.main import process_next_job
 
 
@@ -519,8 +520,6 @@ def test_word_export_keeps_the_figure_between_its_instruction_and_question(
 def test_job_uses_a_local_page_review_before_the_word_export(
     job_app, profile_settings, tesseract_available
 ):
-    from dataclasses import replace
-
     calls = []
 
     def review(image, page):
@@ -529,6 +528,9 @@ def test_job_uses_a_local_page_review_before_the_word_export(
         words = page.lines[1]
         words = (*words[:-1], replace(words[-1], text="dort !"))
         return replace(page, lines=(page.lines[0], words))
+
+    def review_layout(_image, page):
+        return replace(page, needs_layout_review=True)
 
     with TestClient(job_app) as client:
         profile = client.post("/profiles", json=profile_settings).json()
@@ -539,10 +541,14 @@ def test_job_uses_a_local_page_review_before_the_word_export(
         )
         assert response.status_code == 202
         assert process_next_job(
-            job_app.state.jobs, job_app.state.job_files, review_pdf_page=review
+            job_app.state.jobs,
+            job_app.state.job_files,
+            review_pdf_page=review,
+            review_pdf_layout=review_layout,
         )
         job = client.get(response.headers["Location"]).json()
         assert job["status"] == "succeeded", job["error"]
+        assert job["review_pages"] == [1]
         doc = Document(BytesIO(client.get(job["result_url"]).content))
         assert [p.text for p in doc.paragraphs] == [
             "Complète la phrase.",
@@ -550,3 +556,153 @@ def test_job_uses_a_local_page_review_before_the_word_export(
         ]
         assert calls == [1]
         client.delete(f"/profiles/{profile['id']}")
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_native_pdf_runs_vision_then_text_for_opted_in_profile(
+    job_app, profile_settings, enabled
+):
+    calls = []
+    original = "Tu dois entourer les 3 mots : ___"
+    source = build_pdf(f"BT /F1 14 Tf 50 350 Td ({original}) Tj ET".encode())
+
+    def surya(*_):
+        pytest.fail("OCR called for native text")
+
+    def vision(_image, page):
+        calls.append("vision")
+        blocks = tuple(replace(block, role="instruction") for block in page.paragraphs)
+        return replace(page, paragraphs=blocks)
+
+    def text_model(page):
+        calls.append("texte")
+        assert page.paragraphs[0].role == "instruction"
+        return replace(
+            page,
+            paragraphs=(
+                OcrParagraph(
+                    (OcrWord("Entoure les 3 mots : ___", False),), "instruction"
+                ),
+            ),
+        )
+
+    with TestClient(job_app) as client:
+        profile = client.post(
+            "/profiles", json={**profile_settings, "simplify_instructions": enabled}
+        )
+        assert profile.status_code == 201
+        response = client.post(
+            "/adaptations/jobs",
+            data={"profile_id": profile.json()["id"]},
+            files={"document": ("natif.pdf", source)},
+        )
+        assert response.status_code == 202
+        assert process_next_job(
+            job_app.state.jobs,
+            job_app.state.job_files,
+            read_surya=surya,
+            review_pdf_layout=vision,
+            adapt_pdf_text=text_model,
+        )
+        task = client.get(response.headers["Location"]).json()
+        assert task["status"] == "succeeded", task
+        output = Document(BytesIO(client.get(task["result_url"]).content))
+        assert output.paragraphs[0].text == (
+            "Entoure les 3 mots : ___" if enabled else original
+        )
+        assert calls == (["vision", "texte"] if enabled else [])
+
+
+def test_review_changes_only_the_selected_page_and_rejects_stale_edits(
+    job_app, profile_settings
+):
+    with TestClient(job_app) as client:
+        profile = client.post("/profiles", json=profile_settings).json()
+        source = build_pdf(
+            b"BT /F1 14 Tf 50 350 Td (Alpha) Tj ET",
+            b"BT /F1 14 Tf 50 350 Td (Beta) Tj ET",
+        )
+        url = client.post(
+            "/adaptations/jobs",
+            data={"profile_id": profile["id"]},
+            files={"document": ("two.pdf", source)},
+        ).headers["Location"]
+        assert process_next_job(job_app.state.jobs, job_app.state.job_files)
+        assert client.get(url).json()["review_available"]
+        assert client.get(url + "/review/3").status_code == 404
+        assert client.get(url + "/review/1/source").content.startswith(b"\x89PNG")
+        before = client.get(url + "/review/1").json()
+        assert before["blocks"][0]["text"] == "Alpha"
+        update = {
+            "revision": before["revision"],
+            "edits": {"0": "Entoure 8."},
+            "validate": True,
+        }
+        edited = client.put(url + "/review/1", json=update)
+        assert edited.status_code == 200, edited.text
+        assert edited.json()["validated"] == [1]
+        assert client.put(url + "/review/1", json=update).status_code == 409
+        doc = Document(BytesIO(client.get(url + "/result").content))
+        assert [p.text for p in doc.paragraphs if p.text] == ["Entoure 8.", "Beta"]
+        second = client.get(url + "/review/2").json()
+        assert (
+            client.put(
+                url + "/review/2",
+                json={"revision": second["revision"], "edits": {}, "validate": True},
+            ).status_code
+            == 200
+        )
+        assert client.get(url).json()["validated"]
+        assert (
+            client.put(
+                url + "/review/2",
+                json={
+                    "revision": second["revision"],
+                    "edits": {"0": "Autre"},
+                    "validate": False,
+                },
+            ).status_code
+            == 409
+        )
+        client.delete("/profiles/" + profile["id"])
+
+
+def test_render_detects_split_exercise():
+    from src.adapters import review
+
+    assert review.split_exercise(
+        "Mon chat a 3 jouets. Combien lui reste-t-il ?",
+        ["Mon chat a 3 jouets.", "Combien lui reste-t-il ?"],
+    )
+    assert not review.split_exercise("Deux billes.", ["Deux billes."])
+
+
+def test_text_only_columns_trigger_layout_without_simplifying(
+    job_app, profile_settings
+):
+    calls = []
+    source = build_pdf(b"""
+        BT /F1 11 Tf 20 360 Td (PROBLEME 1) Tj ET
+        BT /F1 11 Tf 220 360 Td (PROBLEME 2) Tj ET
+        BT /F1 11 Tf 20 335 Td (Lina a 45 cartes.) Tj ET
+        BT /F1 11 Tf 220 335 Td (Paul a 9 cubes.) Tj ET
+        BT /F1 11 Tf 20 312 Td (Combien en reste-t-il ?) Tj ET
+        BT /F1 11 Tf 220 312 Td (Combien en a-t-il ?) Tj ET
+    """)
+
+    def layout(image, number, width):
+        calls.append(number)
+        return OcrPage(number, ())
+
+    with TestClient(job_app) as client:
+        profile = client.post("/profiles", json=profile_settings).json()
+        response = client.post(
+            "/adaptations/jobs",
+            data={"profile_id": profile["id"]},
+            files={"document": ("columns.pdf", source)},
+        )
+        assert process_next_job(
+            job_app.state.jobs, job_app.state.job_files, read_surya=layout
+        )
+        assert client.get(response.headers["Location"]).json()["status"] == "succeeded"
+        assert calls == [1]

@@ -1,0 +1,243 @@
+"""Versioned review of generated PDF adaptations, isolated by job and claim."""
+
+import json
+import logging
+import re
+import shutil
+import subprocess
+from dataclasses import replace
+from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Lock
+from uuid import uuid4
+
+from pydantic import TypeAdapter
+from pypdf import PdfReader
+from pypdfium2 import PdfDocument
+
+from src.adapters.job_files import JobFiles
+from src.adapters.word import WordFormatter
+from src.domain.ocr import OcrPage, OcrParagraph, OcrWord, SourceFigure
+
+logger = logging.getLogger(__name__)
+PAGE = TypeAdapter(OcrPage)
+PDF_LOCK = Lock()
+
+
+def split_exercise(text, rendered):
+    def compact(value):
+        return "".join(value.casefold().split())
+
+    expected = compact(text)
+    parts = [compact(part) for part in rendered]
+    return (
+        bool(expected)
+        and not any(expected in part for part in parts)
+        and expected in "".join(parts)
+    )
+
+
+def render_document(path: Path, font: str):
+    converter = shutil.which("libreoffice")
+    if not converter:
+        return [], "Aperçu indisponible. Vérifier la pagination dans Word."
+    try:
+        with TemporaryDirectory() as folder:
+            profile = Path(folder).as_uri()
+            subprocess.run(
+                [
+                    converter,
+                    "-env:UserInstallation=" + profile,
+                    "--headless",
+                    "--convert-to",
+                    "pdf",
+                    "--outdir",
+                    str(path.parent),
+                    str(path),
+                ],
+                check=True,
+                timeout=180,
+                capture_output=True,
+            )
+        with PdfReader(path.with_suffix(".pdf")) as pdf:
+            pages = [p.extract_text() for p in pdf.pages]
+        warning = ""
+        if shutil.which("fc-match"):
+            actual = subprocess.check_output(
+                ["fc-match", "-f", "%{family}", font], text=True, timeout=5
+            )
+            if font.casefold() not in actual.casefold().split(","):
+                warning = (
+                    f"Aperçu en {actual}. Vérifier la pagination en {font} dans Word."
+                )
+        return pages, warning
+    except Exception as error:
+        logger.warning("Rendu du Word indisponible (%s).", type(error).__name__)
+        return [], "Rendu indisponible. Vérifier la pagination dans Word."
+
+
+def image_of(path: Path, number: int) -> bytes:
+    with PDF_LOCK, PdfDocument(path) as pdf:
+        page = pdf[number - 1]
+        try:
+            bitmap = page.render(scale=1500 / max(page.get_size()))
+            try:
+                output = BytesIO()
+                bitmap.to_pil().save(output, "PNG")
+                return output.getvalue()
+            finally:
+                bitmap.close()
+        finally:
+            page.close()
+
+
+class Review:
+    def __init__(self, result: Path):
+        self.original = result
+        self.root = result.with_suffix(".review")
+        self.index = self.root / "current.json"
+
+    def state(self):
+        if self.index.is_file():
+            return json.loads(self.index.read_bytes())
+        return None
+
+    def store_page(self, number, page):
+        if not isinstance(page, OcrPage):
+            page = OcrPage(number, tuple((OcrWord(line, False),) for line in page))
+        # Persist only one copy of each figure and text block.
+        if page.paragraphs is not None:
+            page = replace(page, lines=(), figures=())
+        JobFiles._write(self.root / f"{number}.json", PAGE.dump_json(page))
+        return page
+
+    def read_page(self, state, number):
+        page = PAGE.validate_json((self.root / f"{number}.json").read_bytes())
+        edits = state["changes"].get(str(number), {})
+        if not edits:
+            return page
+        blocks = list(page.paragraphs or (OcrParagraph(row) for row in page.lines))
+        for index, text in edits.items():
+            block = blocks[int(index)]
+            blocks[int(index)] = replace(
+                block, words=(OcrWord(text, False, block.words[0].box),)
+            )
+        if page.paragraphs is None:
+            return replace(page, lines=tuple(p.words for p in blocks))
+        return replace(page, paragraphs=tuple(blocks))
+
+    def view(self, state, number):
+        page = self.read_page(state, number)
+        blocks = page.paragraphs or tuple(OcrParagraph(row) for row in page.lines)
+        entries = []
+        for i, block in enumerate(blocks):
+            if isinstance(block, OcrParagraph) and block.words:
+                entries.append(
+                    {
+                        "index": i,
+                        "text": " ".join(w.text for w in block.words),
+                        "role": block.role,
+                    }
+                )
+            elif isinstance(block, SourceFigure):
+                entries.append({"index": i, "role": block.kind})
+            else:
+                entries.append({"index": i, "role": "table"})
+        return {
+            key: state[key] for key in ("revision", "pages", "validated", "warning")
+        } | {
+            "number": number,
+            "label": page.source_label,
+            "blocks": entries,
+            "alerts": state["alerts"].get(str(number), []),
+            "preview": state["preview"],
+            "output_pages": state["mapping"].get(str(number), []),
+        }
+
+    def publish(self, state):
+        state["revision"] = uuid4().hex
+        JobFiles._write(self.index, json.dumps(state, ensure_ascii=False).encode())
+
+    def result(self, state):
+        if not state or not state["file"]:
+            return self.original
+        return self.root / state["file"]
+
+    def inspect(self, state, profile):
+        rendered, warning = render_document(self.result(state), profile.font)
+        state.update(warning=warning, preview=len(rendered), alerts={}, mapping={})
+        for n in state["pages"]:
+            page = self.read_page(state, n)
+            issues = list(page.alerts)
+            if page.needs_layout_review and not issues:
+                issues.append("Vérifier la disposition des blocs et les consignes.")
+            blocks = page.paragraphs or tuple(OcrParagraph(row) for row in page.lines)
+            if any(
+                w.uncertain
+                for b in blocks
+                if isinstance(b, OcrParagraph)
+                for w in b.words
+            ):
+                issues.append("Relire les mots surlignés.")
+            label = page.source_label or n
+            matches = [
+                i + 1
+                for i, t in enumerate(rendered)
+                if re.search(rf"Manuel\s*{re.escape(str(label))}\s*•", t)
+            ]
+            if matches:
+                state["mapping"][str(n)] = matches
+            elif rendered:
+                state["mapping"][str(n)] = [
+                    min(len(rendered), state["pages"].index(n) + 1)
+                ]
+            for i, exercise in enumerate(page.exercises, 1):
+                group = blocks[exercise.start : exercise.end]
+                text = " ".join(
+                    w.text
+                    for b in group
+                    if isinstance(b, OcrParagraph) and b.label != "WritingLine"
+                    for w in b.words
+                )
+                name = f"Exercice {exercise.number or i}"
+                if re.search(r"\bcoche\b", text, re.I) and not re.search("[☐☒]", text):
+                    issues.append(f"{name} · vérifier la présence des cases.")
+                if re.search(r"\b(trace|reproduis|relie)\b", text, re.I) and not any(
+                    isinstance(b, SourceFigure) for b in group
+                ):
+                    issues.append(f"{name} · vérifier le support de l’exercice.")
+                if matches:
+                    parts = [rendered[m - 1] for m in matches]
+                    body = [
+                        re.sub(r"Manuel\s*\d+\s*•\s*Adaptation\s*\d+", "", t)
+                        for t in parts
+                    ]
+                    if split_exercise(text, body):
+                        issues.append(
+                            f"{name} · le texte se poursuit sur une autre page."
+                        )
+            if issues:
+                state["alerts"][str(n)] = list(dict.fromkeys(issues))
+
+    def start(self, pages, profile):
+        state = dict(pages=pages, changes={}, validated=[], file=None)
+        self.inspect(state, profile)
+        self.publish(state)
+        return tuple(map(int, state["alerts"]))
+
+    def update(self, state, number, edits, validate, profile):
+        if edits:
+            state["changes"].setdefault(str(number), {}).update(edits)
+            state["file"] = uuid4().hex + ".docx"
+            pages = (self.read_page(state, n) for n in state["pages"])
+            output = WordFormatter().format_text_pages(pages, profile)
+            JobFiles._write(self.result(state), output)
+            self.inspect(state, profile)
+        validated = set(state["validated"])
+        if validate:
+            validated.add(number)
+        else:
+            validated.discard(number)
+        state["validated"] = sorted(validated)
+        self.publish(state)

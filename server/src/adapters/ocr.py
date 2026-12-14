@@ -1,9 +1,10 @@
 import csv
+import logging
 import os
 import subprocess
 from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from io import BytesIO, StringIO
 from itertools import groupby
 from math import isfinite, sqrt
@@ -13,15 +14,20 @@ from PIL import Image, ImageOps
 from pypdfium2 import PdfDocument, PdfiumError
 
 from src.adapters.column_layout import reconstruct_columns, reconstruct_numbered_heading
+from src.adapters.exercises import fuse_native, group_exercises
 from src.adapters.ocr_detail import color_ocr_words, enrich_ocr_paragraph
 from src.adapters.pdf_figures import extract_isolated_figures
+from src.adapters.pdf_heading import native_numbered_heading
+from src.adapters.pdf_native import NativeLayer, merge_raster_regions, read_native_layer
 from src.adapters.table_layout import TableGrid, detect_pdf_grids, reconstruct_tables
 from src.domain.ocr import (
     OcrError,
     OcrPage,
     OcrParagraph,
+    OcrTable,
     OcrWord,
     PageReview,
+    RasterReader,
     SourceBox,
     SourceFigure,
 )
@@ -29,6 +35,17 @@ from src.domain.ocr import (
 MIN_CONFIDENCE = 75.0
 MAX_RENDER_PIXELS = 14_000_000
 TARGET_SCALE = 300 / 72
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class RenderedPage:
+    image: bytes
+    figures: tuple[SourceFigure, ...]
+    grids: tuple[TableGrid, ...]
+    heading: tuple[OcrWord, OcrWord] | None
+    width_points: float
+    native: NativeLayer | None
 
 
 def parse_tesseract_tsv(tsv: str, *, page_number: int = 1) -> OcrPage:
@@ -54,7 +71,12 @@ def parse_tesseract_tsv(tsv: str, *, page_number: int = 1) -> OcrPage:
 
 @contextmanager
 def open_pdf_ocr(
-    source: bytes | Path, *, review_page: PageReview | None = None
+    source: bytes | Path,
+    *,
+    review_page: PageReview | None = None,
+    review_layout: PageReview | None = None,
+    read_surya: RasterReader | None = None,
+    positioned: bool = False,
 ) -> Iterator[Callable[[int], OcrPage]]:
     pdf = None
 
@@ -65,9 +87,21 @@ def open_pdf_ocr(
                 pdf = PdfDocument(source)
             except (PdfiumError, OSError) as error:
                 raise OcrError("Le PDF ne peut pas être ouvert pour l’OCR.") from error
-        if review_page is None:
+        if (
+            review_page is None
+            and review_layout is None
+            and read_surya is None
+            and not positioned
+        ):
             return recognize_pdf_page(pdf, page_number)
-        return recognize_pdf_page(pdf, page_number, review_page=review_page)
+        return recognize_pdf_page(
+            pdf,
+            page_number,
+            review_page=review_page,
+            review_layout=review_layout,
+            read_surya=read_surya,
+            positioned=positioned,
+        )
 
     try:
         yield recognize
@@ -77,8 +111,11 @@ def open_pdf_ocr(
 
 
 def _render_pdf_page(
-    pdf: PdfDocument, page_number: int
-) -> tuple[bytes, tuple[SourceFigure, ...], tuple[TableGrid, ...]]:
+    pdf: PdfDocument,
+    page_number: int,
+    *,
+    positioned: bool,
+) -> RenderedPage:
     try:
         with closing(pdf[page_number - 1]) as page:
             width, height = page.get_size()
@@ -96,10 +133,19 @@ def _render_pdf_page(
                 image.save(output, format="PNG", dpi=(300, 300))
                 figures = extract_isolated_figures(page, bitmap, image)
                 try:
-                    grids = detect_pdf_grids(page, bitmap) if not figures else ()
+                    grids = detect_pdf_grids(page, bitmap)
                 except PdfiumError:
                     grids = ()
-            return output.getvalue(), figures, grids
+                try:
+                    heading = native_numbered_heading(page, bitmap)
+                except PdfiumError:
+                    heading = None
+                native = (
+                    read_native_layer(page, bitmap, figures) if positioned else None
+                )
+            return RenderedPage(
+                output.getvalue(), figures, grids, heading, width, native
+            )
     except (PdfiumError, IndexError, OSError) as error:
         raise OcrError(
             f"Impossible de rendre la page {page_number} pour l’OCR."
@@ -215,12 +261,142 @@ def _read_region(
 
 
 def recognize_pdf_page(
-    pdf: PdfDocument, page_number: int, *, review_page: PageReview | None = None
+    pdf: PdfDocument,
+    page_number: int,
+    *,
+    review_page: PageReview | None = None,
+    review_layout: PageReview | None = None,
+    read_surya: RasterReader | None = None,
+    positioned: bool = False,
 ) -> OcrPage:
-    image, figures, grids = _render_pdf_page(pdf, page_number)
-    page = _recognize_raster(image, page_number)
-    if review_page is not None and page.lines:
-        page = review_page(image, page)
+    rendered = _render_pdf_page(
+        pdf, page_number, positioned=positioned or read_surya is not None
+    )
+
+    def tesseract(image: bytes, number: int) -> OcrPage:
+        page = _recognize_raster(image, number)
+        return (
+            review_page(image, page) if review_page is not None and page.lines else page
+        )
+
+    if rendered.native is not None and (
+        read_surya is not None or rendered.native.lines
+    ):
+        page = _read_positioned_page(
+            rendered, rendered.native, page_number, read_surya, tesseract
+        )
+    else:
+        page = _reconstruct_page(
+            tesseract(rendered.image, page_number),
+            rendered.image,
+            rendered.figures,
+            rendered.grids,
+            rendered.heading,
+        )
+    if review_layout is not None:
+        return review_layout(
+            rendered.image, replace(page, width_points=rendered.width_points)
+        )
+    return page
+
+
+def _read_positioned_page(
+    rendered: RenderedPage,
+    native: NativeLayer,
+    page_number: int,
+    read_surya: RasterReader | None,
+    tesseract: Callable[[bytes, int], OcrPage],
+) -> OcrPage:
+    if not native.lines and read_surya is not None:
+        try:
+            page = read_surya(rendered.image, page_number, rendered.width_points)
+            logger.info("Page %s : Surya en page entière.", page_number)
+            return group_exercises(page)
+        except OcrError:
+            logger.warning(
+                "Page %s : Surya indisponible, reprise par Tesseract.", page_number
+            )
+            fallback = _reconstruct_page(
+                tesseract(rendered.image, page_number),
+                rendered.image,
+                rendered.figures,
+                rendered.grids,
+                rendered.heading,
+            )
+            return replace(fallback, needs_layout_review=True)
+
+    figures = tuple(
+        figure
+        for figure in rendered.figures
+        if not any(area.contains(figure.box) for area in native.raster_regions)
+    )
+    base = _assemble_positioned_page(
+        OcrPage(page_number, native.lines),
+        rendered.image,
+        figures,
+        rendered.grids,
+        rendered.heading,
+    )
+    with Image.open(BytesIO(rendered.image)) as raster:
+        mixed = any(
+            (r.right - r.left) * (r.bottom - r.top)
+            > raster.width * raster.height * 0.16
+            for r in native.raster_regions
+        )
+    complex_layout = len(native.lines) >= 4 or len(native.paths) >= 8
+    if read_surya is not None and not mixed and complex_layout:
+        try:
+            layout = read_surya(rendered.image, page_number, rendered.width_points)
+            logger.info("Page %s : fusion PDFium et Surya.", page_number)
+            return fuse_native(
+                base, layout, native, rendered.image, rendered.width_points
+            )
+        except OcrError:
+            base = replace(
+                base,
+                needs_layout_review=True,
+                alerts=("Structure visuelle indisponible.",),
+            )
+    if not native.raster_regions:
+        logger.info("Page %s : extraction PDF native.", page_number)
+        return base
+
+    scans = []
+    with Image.open(BytesIO(rendered.image)) as raster:
+        for area in native.raster_regions:
+            png = BytesIO()
+            with raster.crop((area.left, area.top, area.right, area.bottom)) as crop:
+                crop.save(png, "PNG")
+            raster_bytes = png.getvalue()
+            width = rendered.width_points * (area.right - area.left) / raster.width
+            try:
+                recognized = (
+                    read_surya(raster_bytes, page_number, width)
+                    if read_surya is not None
+                    else tesseract(raster_bytes, page_number)
+                )
+            except OcrError:
+                logger.warning(
+                    "Page %s : zone Surya reprise par Tesseract.", page_number
+                )
+                recognized = replace(
+                    tesseract(raster_bytes, page_number), needs_layout_review=True
+                )
+            scans.append((area, recognized))
+    logger.info("Page %s : texte natif et %s zone(s) raster.", page_number, len(scans))
+    return merge_raster_regions(base, scans)
+
+
+def _reconstruct_page(
+    page: OcrPage,
+    image: bytes,
+    figures: tuple[SourceFigure, ...],
+    grids: tuple[TableGrid, ...],
+    heading: tuple[OcrWord, OcrWord] | None,
+) -> OcrPage:
+    page_number = page.number
+    if heading is not None or figures and grids:
+        return _assemble_positioned_page(page, image, figures, grids, heading)
     if not figures:
         printed = None
         with Image.open(BytesIO(image)) as source, source.convert("RGB") as raster:
@@ -279,3 +455,74 @@ def recognize_pdf_page(
         for line in page.lines
     )
     return OcrPage(page.number, tuple(line for line in lines if line), figures)
+
+
+def _assemble_positioned_page(
+    page: OcrPage,
+    image: bytes,
+    figures: tuple[SourceFigure, ...],
+    grids: tuple[TableGrid, ...],
+    heading: tuple[OcrWord, OcrWord] | None,
+) -> OcrPage:
+    heading_boxes = tuple(word.box for word in heading or () if word.box is not None)
+    lines = tuple(
+        remaining
+        for line in page.lines
+        if (
+            remaining := tuple(
+                word
+                for word in line
+                if word.box is None
+                or all(not box.overlaps(word.box) for box in heading_boxes)
+            )
+        )
+    )
+    with Image.open(BytesIO(image)) as raster:
+        blocks = reconstruct_tables(lines, grids, raster.width)
+    tables = [block for block in blocks or () if isinstance(block, OcrTable)]
+    figures = tuple(
+        figure
+        for figure in figures
+        if all(
+            table.box is None or not table.box.contains(figure.box) for table in tables
+        )
+    )
+    if blocks is None:
+        blocks = tuple(OcrParagraph(line) for line in lines)
+
+    unplaced = iter(
+        sorted(figures, key=lambda figure: (figure.box.top, figure.box.left))
+    )
+    figure = next(unplaced, None)
+    ordered: list[OcrParagraph | OcrTable | SourceFigure] = []
+    if heading is not None:
+        ordered.append(OcrParagraph((heading[1],), "title"))
+    for block in blocks:
+        if isinstance(block, OcrParagraph):
+            words = tuple(
+                word
+                for word in block.words
+                if word.box is None
+                or all(not figure.box.contains(word.box) for figure in figures)
+            )
+            if not words:
+                continue
+            block = replace(block, words=words)
+            top = min(
+                (word.box.top for word in words if word.box is not None), default=-1
+            )
+        else:
+            top = block.box.top if block.box is not None else -1
+        while figure is not None and figure.box.top < top:
+            ordered.append(figure)
+            figure = next(unplaced, None)
+        ordered.append(block)
+    if figure is not None:
+        ordered.append(figure)
+        ordered.extend(unplaced)
+    return replace(
+        page,
+        figures=figures,
+        paragraphs=tuple(ordered),
+        printed_number=heading[0].text if heading else None,
+    )

@@ -28,6 +28,7 @@ class Job:
     attempts: int
     claim_id: UUID | None
     error: str | None
+    review_pages: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)

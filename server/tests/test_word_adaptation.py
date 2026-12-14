@@ -4,12 +4,13 @@ from uuid import uuid4
 import pytest
 from docx import Document
 from docx.enum.style import WD_STYLE_TYPE
-from docx.enum.text import WD_COLOR_INDEX
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_COLOR_INDEX
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import RGBColor
 
 from src.adapters.word import WordFormatter
+from src.domain.ocr import OcrPage, OcrParagraph, OcrWord
 from src.domain.profiles import ProfileSettings
 
 DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -42,6 +43,19 @@ def test_reconstructed_text_uses_word_capitals_and_letter_spacing(profile_settin
     assert run.text == "Écris le prénom d’Ève."
     assert run.font.all_caps is True
     assert run._element.rPr.find(qn("w:spacing")).get(qn("w:val")) == "40"
+
+
+def test_profile_can_choose_an_editable_black_title_banner(profile_settings):
+    title = OcrParagraph((OcrWord("Mesures", False),), "title")
+    page = OcrPage(1, (), paragraphs=(title,), printed_number="12")
+    settings = ProfileSettings(**profile_settings, black_title_banner=True)
+    result = WordFormatter().format_text_pages([page], settings)
+    paragraph = Document(BytesIO(result)).paragraphs[0]
+    assert paragraph.text == "12. Mesures"
+    assert paragraph.alignment == WD_ALIGN_PARAGRAPH.CENTER
+    assert paragraph._element.pPr.find(qn("w:shd")).get(qn("w:fill")) == "000000"
+    assert all(run.font.all_caps for run in paragraph.runs)
+    assert str(paragraph.style.font.color.rgb) == "FFFFFF"
 
 
 @pytest.mark.parametrize("enabled", [True, False])
