@@ -20,7 +20,11 @@ from lxml.etree import XMLSyntaxError
 
 from src.adapters.word_colors import apply_grayscale_text
 from src.adapters.word_emphasis import frame_source_bold
-from src.adapters.word_layout import apply_page_layout, fit_native_content
+from src.adapters.word_layout import (
+    apply_page_layout,
+    content_width,
+    fit_native_content,
+)
 from src.domain.ocr import OcrPage, OcrTable, OcrWord, SourceFigure
 from src.domain.profiles import ProfileSettings
 
@@ -276,7 +280,7 @@ def _append_table(document: WordDocument, source: OcrTable) -> None:
     table.style = "Table Grid"
     table.autofit = False
     section = document.sections[-1]
-    width = section.page_width - section.left_margin - section.right_margin
+    width = content_width(section)
     total = sum(source.column_widths)
     for column, source_width in zip(table.columns, source.column_widths, strict=True):
         column.width = Emu(round(width * source_width / total))
@@ -357,8 +361,7 @@ def _append_picture(
     document: WordDocument, paragraph: Paragraph, figure: SourceFigure
 ) -> None:
     section = document.sections[-1]
-    content_width = section.page_width - section.left_margin - section.right_margin
-    picture_width = min(content_width, Pt(figure.width_points))
+    picture_width = min(content_width(section), Pt(figure.width_points))
     paragraph.add_run().add_picture(BytesIO(figure.png), width=picture_width)
 
 

@@ -12,7 +12,7 @@ from pydantic import (
 )
 
 Font = Literal["Arial", "Luciole", "Verdana"]
-PageLayout = Literal["portrait", "landscape"]
+PageLayout = Literal["portrait", "landscape", "double_a5"]
 FontSize = Annotated[int, Field(strict=True, ge=14, le=36)]
 LetterSpacing = Annotated[int, Field(strict=True, ge=0, le=5)]
 

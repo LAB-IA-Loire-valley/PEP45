@@ -10,7 +10,8 @@ from src.domain.profiles import PageLayout
 def apply_page_layout(document: Document, layout: PageLayout | None) -> None:
     if layout is None:
         return
-    landscape = layout == "landscape"
+    double_a5 = layout == "double_a5"
+    landscape = layout in ("landscape", "double_a5")
     for section in document.sections:
         section.orientation = WD_ORIENT.LANDSCAPE if landscape else WD_ORIENT.PORTRAIT
         section.page_width = Mm(297 if landscape else 210)
@@ -20,7 +21,12 @@ def apply_page_layout(document: Document, layout: PageLayout | None) -> None:
         if columns is not None:
             section._sectPr.remove(columns)
         columns = OxmlElement("w:cols")
-        columns.set(qn("w:num"), "1")
+        columns.set(qn("w:num"), "2" if double_a5 else "1")
+        if double_a5:
+            section.left_margin = section.right_margin = Mm(12.7)
+            section.gutter = Mm(0)
+            columns.set(qn("w:space"), str(2 * section.left_margin.twips))
+            columns.set(qn("w:equalWidth"), "1")
         section._sectPr.insert_element_before(
             columns,
             "w:formProt",
@@ -37,7 +43,11 @@ def apply_page_layout(document: Document, layout: PageLayout | None) -> None:
 
 
 def content_width(section) -> Emu:
-    return Emu(section.page_width - section.left_margin - section.right_margin)
+    width = section.page_width - section.left_margin - section.right_margin
+    columns = section._sectPr.find(qn("w:cols"))
+    if columns is not None and columns.get(qn("w:num")) == "2":
+        width = (width - Twips(int(columns.get(qn("w:space"), "720")))) // 2
+    return Emu(width)
 
 
 def fit_native_content(document: Document) -> None:
