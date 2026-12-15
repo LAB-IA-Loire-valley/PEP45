@@ -64,6 +64,8 @@ export function ProfileEditor(props: Props) {
       grayscale: form.has("grayscale"),
       preserve_script: form.has("preserve_script"),
       box_source_bold: form.has("box_source_bold"),
+      page_layout: (form.get("page_layout") ||
+        null) as AdaptationSettings["page_layout"],
       heading_font_size: headingSize ? Number(headingSize) : null,
       black_title_banner: form.has("black_title_banner"),
       simplify_instructions: form.has("simplify_instructions"),
@@ -310,7 +312,19 @@ export function ProfileEditor(props: Props) {
             </details>
           </fieldset>
           <fieldset className="profile-section">
-            <legend>Repères de l’exercice</legend>
+            <legend>Mise en page et exercices</legend>
+            <div className="field">
+              <label htmlFor="edit-page-layout">Format de sortie</label>
+              <select
+                id="edit-page-layout"
+                name="page_layout"
+                defaultValue={typography?.page_layout ?? ""}
+              >
+                <option value="">Automatique</option>
+                <option value="portrait">A4 portrait</option>
+                <option value="landscape">A4 paysage</option>
+              </select>
+            </div>
             <label className="profile-checkbox">
               <input
                 type="checkbox"

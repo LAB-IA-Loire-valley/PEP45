@@ -1,4 +1,7 @@
+export type PageLayout = "portrait" | "landscape";
+
 export interface AdaptationSettings {
+  page_layout?: PageLayout | null;
   font: string;
   font_size: number;
   line_spacing: number;

@@ -20,6 +20,7 @@ from lxml.etree import XMLSyntaxError
 
 from src.adapters.word_colors import apply_grayscale_text
 from src.adapters.word_emphasis import frame_source_bold
+from src.adapters.word_layout import apply_page_layout, fit_native_content
 from src.domain.ocr import OcrPage, OcrTable, OcrWord, SourceFigure
 from src.domain.profiles import ProfileSettings
 
@@ -75,6 +76,9 @@ class WordFormatter:
                 "Le contenu n’est pas un document DOCX lisible."
             ) from error
 
+        apply_page_layout(document, settings.page_layout)
+        if settings.page_layout is not None:
+            fit_native_content(document)
         if settings.box_source_bold:
             frame_source_bold(document, has_source_styles=True)
         return self._apply_styles(document, settings)
@@ -90,6 +94,7 @@ class WordFormatter:
         section.right_margin = Pt(36)
         section.top_margin = Pt(36)
         section.bottom_margin = Pt(36)
+        apply_page_layout(document, settings.page_layout)
         paginated = False
         for page_index, lines in enumerate(pages):
             if isinstance(lines, OcrPage):

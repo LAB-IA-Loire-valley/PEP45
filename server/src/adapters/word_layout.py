@@ -1,0 +1,67 @@
+from docx.document import Document
+from docx.enum.section import WD_ORIENT
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
+from docx.shared import Emu, Mm, Twips
+
+from src.domain.profiles import PageLayout
+
+
+def apply_page_layout(document: Document, layout: PageLayout | None) -> None:
+    if layout is None:
+        return
+    landscape = layout == "landscape"
+    for section in document.sections:
+        section.orientation = WD_ORIENT.LANDSCAPE if landscape else WD_ORIENT.PORTRAIT
+        section.page_width = Mm(297 if landscape else 210)
+        section.page_height = Mm(210 if landscape else 297)
+        # Discard inherited column widths when a layout is explicitly selected.
+        columns = section._sectPr.find(qn("w:cols"))
+        if columns is not None:
+            section._sectPr.remove(columns)
+        columns = OxmlElement("w:cols")
+        columns.set(qn("w:num"), "1")
+        section._sectPr.insert_element_before(
+            columns,
+            "w:formProt",
+            "w:vAlign",
+            "w:noEndnote",
+            "w:titlePg",
+            "w:textDirection",
+            "w:bidi",
+            "w:rtlGutter",
+            "w:docGrid",
+            "w:printerSettings",
+            "w:sectPrChange",
+        )
+
+
+def content_width(section) -> Emu:
+    return Emu(section.page_width - section.left_margin - section.right_margin)
+
+
+def fit_native_content(document: Document) -> None:
+    # A DOCX can define different margins for each section of the selected format.
+    width = min(content_width(section) for section in document.sections)
+    for shape in document.inline_shapes:
+        if shape.width > width:
+            shape.height = Emu(round(shape.height * width / shape.width))
+            shape.width = width
+    for table in document.tables:
+        twips = [column.width.twips if column.width else 0 for column in table.columns]
+        native_width = sum(twips)
+        if native_width <= width.twips:
+            continue
+        ratio = width.twips / native_width
+        for column, original in zip(table.columns, twips, strict=True):
+            column.width = Twips(int(original * ratio))
+        # Adjust widths once per cell, including merged cells.
+        for cell_width in table._tbl.xpath("./w:tr/w:tc/w:tcPr/w:tcW"):
+            if cell_width.get(qn("w:type")) == "dxa":
+                cell_width.set(
+                    qn("w:w"), str(int(int(cell_width.get(qn("w:w"), "0")) * ratio))
+                )
+        table_width = table._tbl.tblPr.find(qn("w:tblW"))
+        if table_width is not None:
+            table_width.set(qn("w:type"), "dxa")
+            table_width.set(qn("w:w"), str(width.twips))
