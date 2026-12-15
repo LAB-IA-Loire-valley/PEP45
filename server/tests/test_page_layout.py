@@ -120,3 +120,30 @@ def test_double_a5_fits_a_wide_native_word_table(profile_settings):
     doc = Document(BytesIO(WordFormatter().format(source.getvalue(), settings)))
     assert sum(c.width for c in doc.tables[0].columns) < Mm(148.5)
     assert doc.tables[0].cell(0, 1).text == "À conserver"
+
+
+@pytest.mark.parametrize(
+    ("layout", "size"), [("a3_portrait", (297, 420)), ("a3_landscape", (420, 297))]
+)
+def test_a3_reserves_space_for_a_wide_table(layout, size, profile_settings):
+    from docx.shared import Mm
+
+    from src.domain.ocr import OcrPage, OcrTable, OcrWord
+
+    settings = ProfileSettings(**profile_settings, page_layout=layout)
+    table = OcrTable(
+        cells=(tuple((OcrWord(str(n), False),) for n in range(8)),),
+        column_widths=(50,) * 8,
+    )
+    doc = Document(
+        BytesIO(
+            WordFormatter().format_text_pages(
+                [OcrPage(1, (), paragraphs=(table,))], settings
+            )
+        )
+    )
+    section = doc.sections[0]
+    assert section.page_width.mm == pytest.approx(size[0], abs=0.05)
+    assert section.page_height.mm == pytest.approx(size[1], abs=0.05)
+    assert sum(c.width for c in doc.tables[0].columns) > Mm(260)
+    assert [c.text for c in doc.tables[0].rows[0].cells] == list(map(str, range(8)))

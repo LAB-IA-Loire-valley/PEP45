@@ -324,6 +324,8 @@ export function ProfileEditor(props: Props) {
                 <option value="portrait">A4 portrait</option>
                 <option value="landscape">A4 paysage</option>
                 <option value="double_a5">Double A5</option>
+                <option value="a3_portrait">A3 portrait</option>
+                <option value="a3_landscape">A3 paysage</option>
               </select>
             </div>
             <label className="profile-checkbox">

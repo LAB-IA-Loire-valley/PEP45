@@ -1,4 +1,5 @@
-export type PageLayout = "portrait" | "landscape" | "double_a5";
+export type PageLayout =
+  "portrait" | "landscape" | "double_a5" | "a3_portrait" | "a3_landscape";
 
 export interface AdaptationSettings {
   page_layout?: PageLayout | null;

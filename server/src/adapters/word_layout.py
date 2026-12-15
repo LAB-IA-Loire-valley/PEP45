@@ -11,11 +11,14 @@ def apply_page_layout(document: Document, layout: PageLayout | None) -> None:
     if layout is None:
         return
     double_a5 = layout == "double_a5"
-    landscape = layout in ("landscape", "double_a5")
+    landscape = layout in ("landscape", "double_a5", "a3_landscape")
+    width, height = (297, 420) if layout.startswith("a3_") else (210, 297)
+    if landscape:
+        width, height = height, width
     for section in document.sections:
         section.orientation = WD_ORIENT.LANDSCAPE if landscape else WD_ORIENT.PORTRAIT
-        section.page_width = Mm(297 if landscape else 210)
-        section.page_height = Mm(210 if landscape else 297)
+        section.page_width = Mm(width)
+        section.page_height = Mm(height)
         # Discard inherited column widths when a layout is explicitly selected.
         columns = section._sectPr.find(qn("w:cols"))
         if columns is not None:
