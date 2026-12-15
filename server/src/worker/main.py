@@ -24,7 +24,7 @@ from src.adapters.review import Review
 from src.adapters.surya_reader import SuryaPageReader
 from src.adapters.word import DocumentTooLarge, InvalidDocument, WordFormatter
 from src.domain.jobs import Claim, SourceFormat
-from src.domain.ocr import OcrError, OcrPage, PageReview, RasterReader
+from src.domain.ocr import OcrError, OcrPage, OcrWord, PageReview, RasterReader
 
 logger = logging.getLogger(__name__)
 LEASE_SECONDS = 300
@@ -84,6 +84,13 @@ def process_next_job(
         pages: Iterator[tuple[str, ...] | OcrPage],
     ) -> Iterator[tuple[str, ...] | OcrPage]:
         for ordinal, page in enumerate(pages, 1):
+            number = (
+                claim.selected_pages[ordinal - 1] if claim.selected_pages else ordinal
+            )
+            if claim.profile.max_exercises_per_page is not None and not isinstance(
+                page, OcrPage
+            ):
+                page = OcrPage(number, tuple((OcrWord(line, False),) for line in page))
             if isinstance(page, OcrPage):
                 if simplify:
                     page = (
@@ -93,9 +100,6 @@ def process_next_job(
                     )
                 if page.needs_layout_review:
                     review_pages.append(page.number)
-            number = (
-                claim.selected_pages[ordinal - 1] if claim.selected_pages else ordinal
-            )
             processed.append(number)
             review.store_page(number, page)
             yield page

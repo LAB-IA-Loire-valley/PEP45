@@ -36,6 +36,7 @@ profiles_table = Table(
     Column("box_source_bold", Boolean(), nullable=False, server_default=false()),
     Column("heading_font_size", Integer()),
     Column("page_layout", String(20)),
+    Column("max_exercises_per_page", Integer()),
     Column("black_title_banner", Boolean(), nullable=False, server_default=false()),
     Column("simplify_instructions", Boolean(), nullable=False, server_default=false()),
 )

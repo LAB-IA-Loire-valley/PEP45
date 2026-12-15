@@ -1,9 +1,12 @@
+import re
+
 from docx.document import Document
 from docx.enum.section import WD_ORIENT
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Emu, Mm, Twips
 
+from src.adapters.exercises import INSTRUCTION, PROBLEM
 from src.domain.profiles import PageLayout
 
 
@@ -78,3 +81,26 @@ def fit_native_content(document: Document) -> None:
         if table_width is not None:
             table_width.set(qn("w:type"), "dxa")
             table_width.set(qn("w:w"), str(width.twips))
+
+
+_NUMBERED = re.compile(r"^\s*\d{1,4}(?:[.)º°]|\s)\s*")
+
+
+def exercise_starts(texts) -> tuple[int, ...]:
+    """Recognize exercise headings and numbered instructions on text-only pages."""
+    starts = []
+    for index, value in enumerate(texts):
+        text = value.strip()
+        number = _NUMBERED.match(text)
+        if PROBLEM.match(text) or (number and INSTRUCTION.match(text[number.end() :])):
+            starts.append(index)
+    return tuple(starts)
+
+
+def limit_native_exercises(document: Document, maximum: int) -> None:
+    paragraphs = document.paragraphs
+    starts = exercise_starts(paragraph.text for paragraph in paragraphs)
+    for index in starts[maximum::maximum]:
+        paragraphs[index].paragraph_format.page_break_before = True
+        if index:
+            paragraphs[index - 1].paragraph_format.keep_with_next = False

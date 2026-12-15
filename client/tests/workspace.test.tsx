@@ -255,6 +255,7 @@ it("creates and selects a profile directly from an empty workspace", async () =>
     box_source_bold: true,
     heading_font_size: 26,
     page_layout: null,
+    max_exercises_per_page: null,
   };
   vi.mocked(api.listProfiles).mockResolvedValue([]);
   vi.mocked(api.createProfile).mockResolvedValue(saved);

@@ -66,6 +66,8 @@ export function ProfileEditor(props: Props) {
       box_source_bold: form.has("box_source_bold"),
       page_layout: (form.get("page_layout") ||
         null) as AdaptationSettings["page_layout"],
+      max_exercises_per_page:
+        Number(form.get("max_exercises_per_page")) || null,
       heading_font_size: headingSize ? Number(headingSize) : null,
       black_title_banner: form.has("black_title_banner"),
       simplify_instructions: form.has("simplify_instructions"),
@@ -326,6 +328,23 @@ export function ProfileEditor(props: Props) {
                 <option value="double_a5">Double A5</option>
                 <option value="a3_portrait">A3 portrait</option>
                 <option value="a3_landscape">A3 paysage</option>
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="edit-exercise-limit">
+                Exercices repérés par feuille
+              </label>
+              <select
+                id="edit-exercise-limit"
+                name="max_exercises_per_page"
+                defaultValue={typography?.max_exercises_per_page ?? ""}
+              >
+                <option value="">Sans plafond</option>
+                {[2, 3, 4, 5, 6].map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
               </select>
             </div>
             <label className="profile-checkbox">

@@ -15,6 +15,7 @@ Font = Literal["Arial", "Luciole", "Verdana"]
 PageLayout = Literal[
     "portrait", "landscape", "double_a5", "a3_portrait", "a3_landscape"
 ]
+ExerciseLimit = Annotated[int, Field(strict=True, ge=2, le=6)]
 FontSize = Annotated[int, Field(strict=True, ge=14, le=36)]
 LetterSpacing = Annotated[int, Field(strict=True, ge=0, le=5)]
 
@@ -51,6 +52,7 @@ class ProfileSettings(BaseModel):
     box_source_bold: StrictBool = False
     heading_font_size: FontSize | None = None
     page_layout: PageLayout | None = None
+    max_exercises_per_page: ExerciseLimit | None = None
     black_title_banner: StrictBool = False
     simplify_instructions: StrictBool = False
 
@@ -69,6 +71,7 @@ class ProfileOverrides(BaseModel):
     box_source_bold: StrictBool | None = None
     heading_font_size: FontSize | None = None
     page_layout: PageLayout | None = None
+    max_exercises_per_page: ExerciseLimit | None = None
     black_title_banner: StrictBool | None = None
     simplify_instructions: StrictBool | None = None
 

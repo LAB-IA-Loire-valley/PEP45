@@ -3,6 +3,7 @@ export type PageLayout =
 
 export interface AdaptationSettings {
   page_layout?: PageLayout | null;
+  max_exercises_per_page?: number | null;
   font: string;
   font_size: number;
   line_spacing: number;

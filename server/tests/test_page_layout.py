@@ -147,3 +147,121 @@ def test_a3_reserves_space_for_a_wide_table(layout, size, profile_settings):
     assert section.page_height.mm == pytest.approx(size[1], abs=0.05)
     assert sum(c.width for c in doc.tables[0].columns) > Mm(260)
     assert [c.text for c in doc.tables[0].rows[0].cells] == list(map(str, range(8)))
+
+
+def test_exercise_limit_starts_a_new_physical_page_before_third_exercise(
+    profile_settings,
+):
+    from src.domain.ocr import Exercise, OcrPage, OcrParagraph, OcrWord, SourceBox
+
+    settings = ProfileSettings(
+        **profile_settings, page_layout="double_a5", max_exercises_per_page=2
+    )
+    texts = (
+        "Titre",
+        "1 Lis.",
+        "Figure et réponse",
+        "2 Lis.",
+        "3 Lis.",
+        "4 Lis.",
+        "5 Lis.",
+    )
+    blocks = tuple(OcrParagraph((OcrWord(text, False),)) for text in texts)
+    groups = tuple(
+        Exercise(start, end, SourceBox(0, 0, 10, 10))
+        for start, end in [(1, 3), (3, 4), (4, 5), (5, 6), (6, 7)]
+    )
+    doc = Document(
+        BytesIO(
+            WordFormatter().format_text_pages(
+                [OcrPage(1, (), paragraphs=blocks, exercises=groups)], settings
+            )
+        )
+    )
+    assert [p.text for p in doc.paragraphs if p.paragraph_format.page_break_before] == [
+        "3 Lis.",
+        "5 Lis.",
+    ]
+    assert doc.paragraphs[1].paragraph_format.keep_with_next
+    assert [p.text for p in doc.paragraphs] == list(texts)
+
+
+def test_exercise_limit_handles_native_docx_and_text_only_pdf(profile_settings):
+    settings = ProfileSettings(**profile_settings, max_exercises_per_page=2)
+    texts = (
+        "Exercice 1",
+        "Écris une phrase.",
+        "Exercice 2",
+        "2 + 5 = ___",
+        "Exercice 3",
+        "Observe la figure.",
+    )
+    original = Document()
+    for text in texts:
+        original.add_paragraph(text)
+    source = BytesIO()
+    original.save(source)
+
+    for output in (
+        WordFormatter().format(source.getvalue(), settings),
+        WordFormatter().format_text_pages([texts], settings),
+    ):
+        doc = Document(BytesIO(output))
+        assert [
+            p.text for p in doc.paragraphs if p.paragraph_format.page_break_before
+        ] == ["Exercice 3"]
+        assert [p.text for p in doc.paragraphs] == list(texts)
+
+
+@pytest.mark.parametrize("maximum", [1, 7, True, "2"])
+def test_profile_validates_exercise_limit(client, profile_settings, maximum):
+    response = client.post(
+        "/profiles", json={**profile_settings, "max_exercises_per_page": maximum}
+    )
+    assert response.status_code == 422
+
+
+def test_selected_text_pages_keep_review_mapping_after_a_page_break(
+    client, profile_settings, tmp_path
+):
+    from pdf_samples import build_pdf
+
+    from src.adapters.job_files import JobFiles
+    from src.worker.main import process_next_job
+
+    client.app.state.job_files = JobFiles(tmp_path)
+    settings = {
+        **profile_settings,
+        "page_layout": "double_a5",
+        "max_exercises_per_page": 2,
+    }
+    profile_id = client.post("/profiles", json=settings).json()["id"]
+    exercise_page = b"BT /F1 14 Tf 40 350 Td (Exercice 1) Tj 0 -45 Td (Exercice 2) Tj 0 -45 Td (Exercice 3) Tj ET"
+    source = build_pdf(b"BT /F1 14 Tf 40 350 Td (Introduction) Tj ET", exercise_page)
+    response = client.post(
+        "/adaptations/jobs",
+        data={"profile_id": profile_id, "pages": "2"},
+        files={"document": ("test.pdf", source)},
+    )
+    assert response.status_code == 202
+    path = response.headers["Location"]
+    try:
+        assert process_next_job(client.app.state.jobs, client.app.state.job_files)
+        task = client.get(path).json()
+        assert task["status"] == "succeeded", task
+        doc = Document(BytesIO(client.get(task["result_url"]).content))
+        assert "Manuel 2" in doc.sections[0].footer.paragraphs[0].text
+        review = client.get(path + "/review/2").json()
+        assert review["number"] == 2
+        if review["preview"]:
+            assert review["output_pages"] == [1, 2]
+    finally:
+        from uuid import UUID
+
+        from sqlalchemy import delete
+
+        from src.adapters.jobs import jobs
+
+        with client.app.state.jobs.engine.begin() as conn:
+            conn.execute(delete(jobs).where(jobs.c.id == UUID(response.json()["id"])))
+        client.delete(f"/profiles/{profile_id}")

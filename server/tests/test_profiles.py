@@ -22,6 +22,7 @@ def test_profile_can_be_created_listed_updated_and_deleted(client, profile_setti
         "box_source_bold": False,
         "heading_font_size": None,
         "page_layout": None,
+        "max_exercises_per_page": None,
         "black_title_banner": False,
         "simplify_instructions": False,
         **profile_settings,

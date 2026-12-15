@@ -23,9 +23,11 @@ from src.adapters.word_emphasis import frame_source_bold
 from src.adapters.word_layout import (
     apply_page_layout,
     content_width,
+    exercise_starts,
     fit_native_content,
+    limit_native_exercises,
 )
-from src.domain.ocr import OcrPage, OcrTable, OcrWord, SourceFigure
+from src.domain.ocr import OcrPage, OcrParagraph, OcrTable, OcrWord, SourceFigure
 from src.domain.profiles import ProfileSettings
 
 DOCX_MEDIA_TYPE = (
@@ -83,6 +85,8 @@ class WordFormatter:
         apply_page_layout(document, settings.page_layout)
         if settings.page_layout is not None:
             fit_native_content(document)
+        if settings.max_exercises_per_page is not None:
+            limit_native_exercises(document, settings.max_exercises_per_page)
         if settings.box_source_bold:
             frame_source_bold(document, has_source_styles=True)
         return self._apply_styles(document, settings)
@@ -102,7 +106,11 @@ class WordFormatter:
         paginated = False
         for page_index, lines in enumerate(pages):
             if isinstance(lines, OcrPage):
-                paginated = paginated or bool(lines.exercises or lines.source_label)
+                paginated = paginated or bool(
+                    lines.exercises
+                    or lines.source_label
+                    or settings.max_exercises_per_page
+                )
                 if paginated:
                     if page_index:
                         section = document.add_section(WD_SECTION.NEW_PAGE)
@@ -122,15 +130,25 @@ class WordFormatter:
                         lines,
                         new_page=page_index > 0 and not paginated,
                         black_title_banner=settings.black_title_banner,
+                        maximum=settings.max_exercises_per_page,
                     )
                 else:
                     _append_ocr_content(
-                        document, lines, new_page=page_index > 0 and not paginated
+                        document,
+                        lines,
+                        new_page=page_index > 0 and not paginated,
+                        maximum=settings.max_exercises_per_page,
                     )
                 continue
+            maximum = settings.max_exercises_per_page
+            breaks = (
+                set(exercise_starts(lines)[maximum::maximum])
+                if maximum is not None
+                else set()
+            )
             for line_index, line in enumerate(lines):
                 paragraph = document.add_paragraph(line)
-                if page_index > 0 and line_index == 0:
+                if line_index in breaks or (page_index > 0 and line_index == 0):
                     paragraph.paragraph_format.page_break_before = True
         if settings.box_source_bold:
             frame_source_bold(document, has_source_styles=False)
@@ -196,6 +214,7 @@ def _append_structured_page(
     *,
     new_page: bool,
     black_title_banner: bool,
+    maximum: int | None = None,
 ) -> None:
     if TITLE_STYLE not in document.styles:
         title = document.styles.add_style(TITLE_STYLE, WD_STYLE_TYPE.PARAGRAPH)
@@ -212,20 +231,31 @@ def _append_structured_page(
         for exercise in page.exercises
         for i in range(exercise.start, exercise.end - 1)
     }
-    starts = {unit.start for unit in page.exercises}
-    for index, content in enumerate(page.paragraphs or ()):
+    blocks = page.paragraphs or ()
+    detected = tuple(unit.start for unit in page.exercises)
+    starts = set(detected)
+    if maximum is not None and not detected:
+        detected = exercise_starts(
+            " ".join(word.text for word in block.words)
+            if isinstance(block, OcrParagraph)
+            else ""
+            for block in blocks
+        )
+    breaks = set(detected[maximum::maximum]) if maximum is not None else set()
+    for index, content in enumerate(blocks):
+        force_break = index in breaks or (index == 0 and new_page)
         if isinstance(content, OcrTable):
-            if index == 0 and new_page:
+            if force_break:
                 document.add_paragraph().paragraph_format.page_break_before = True
             _append_table(document, content)
             previous = None
             continue
         if isinstance(content, SourceFigure):
-            if previous is not None and index not in starts:
+            if previous is not None and index not in starts and not force_break:
                 previous.paragraph_format.keep_with_next = True
             paragraph = document.add_paragraph()
-            if index == 0:
-                paragraph.paragraph_format.page_break_before = new_page
+            if force_break:
+                paragraph.paragraph_format.page_break_before = True
             _append_picture(document, paragraph, content)
             if previous is not None and content.width_points <= 70:
                 measure = re.search(
@@ -252,13 +282,14 @@ def _append_structured_page(
         if page.exercises:
             paragraph.paragraph_format.keep_together = True
             paragraph.paragraph_format.keep_with_next = index in joined
-        if index == 0:
-            paragraph.paragraph_format.page_break_before = new_page
+        if force_break:
+            paragraph.paragraph_format.page_break_before = True
         if (
             index in starts
             and index
             and content.role == "section"
             and index != min(starts)
+            and maximum is None
         ):
             paragraph.paragraph_format.page_break_before = True
         if content.role == "title":
@@ -319,7 +350,7 @@ def _append_words(paragraph: Paragraph, words: tuple[OcrWord, ...]) -> None:
 
 
 def _append_ocr_content(
-    document: WordDocument, page: OcrPage, *, new_page: bool
+    document: WordDocument, page: OcrPage, *, new_page: bool, maximum: int | None = None
 ) -> None:
     figures = iter(
         sorted(page.figures, key=lambda figure: (figure.box.top, figure.box.left))
@@ -342,14 +373,28 @@ def _append_ocr_content(
         _append_picture(document, paragraph, figure)
         paragraph.paragraph_format.keep_with_next = followed_by_text
 
-    for words in page.lines:
+    breaks = (
+        set(
+            exercise_starts(" ".join(w.text for w in line) for line in page.lines)[
+                maximum::maximum
+            ]
+        )
+        if maximum is not None
+        else set()
+    )
+    for index, words in enumerate(page.lines):
         line_top = min(
             (word.box.top for word in words if word.box is not None), default=-1
         )
         while next_figure is not None and next_figure.box.top < line_top:
             append_figure(next_figure, followed_by_text=True)
             next_figure = next(figures, None)
-        _append_words(add_paragraph(), words)
+        if index in breaks and previous is not None:
+            previous.paragraph_format.keep_with_next = False
+        paragraph = add_paragraph()
+        if index in breaks:
+            paragraph.paragraph_format.page_break_before = True
+        _append_words(paragraph, words)
     while next_figure is not None:
         append_figure(next_figure, followed_by_text=False)
         next_figure = next(figures, None)
