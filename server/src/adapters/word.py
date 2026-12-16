@@ -116,6 +116,7 @@ class WordFormatter:
             if isinstance(lines, OcrPage):
                 paginated = paginated or bool(
                     lines.exercises
+                    or settings.page_layout == "double_a5"
                     or lines.source_label
                     or settings.max_exercises_per_page
                 )

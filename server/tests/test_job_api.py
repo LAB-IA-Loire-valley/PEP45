@@ -868,3 +868,91 @@ def test_dtbook_job_can_export_its_approved_pdf_with_a_personal_note(
         assert approved.json()["final_pdf_available"]
         pdf = client.get(url + "/result?format=pdf&final=true")
         assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
+
+
+def test_review_settings_keep_edits_and_last_final_pdf(
+    job_app, profile_settings, monkeypatch
+):
+    def render(path, font, **_settings):
+        doc = Document(path)
+        content = " ".join(p.text for p in doc.paragraphs)
+        path.with_suffix(".pdf").write_bytes(
+            build_pdf(f"BT /F1 14 Tf 50 350 Td ({content}) Tj ET".encode())
+        )
+        return [content], ""
+
+    monkeypatch.setattr("src.adapters.review.render_document", render)
+    with TestClient(job_app) as client:
+        profile = client.post("/profiles", json=profile_settings).json()
+        pdf = build_pdf(b"BT /F1 14 Tf 50 350 Td (Alpha) Tj ET")
+        upload = client.post(
+            "/adaptations/jobs",
+            data={"profile_id": profile["id"]},
+            files={"document": ("alpha.pdf", pdf)},
+        )
+        url = upload.headers["Location"]
+        assert process_next_job(job_app.state.jobs, job_app.state.job_files)
+        first = client.get(url + "/review/1").json()
+        assert first["settings"]["font_size"] == profile_settings["font_size"]
+        approved = client.put(
+            url + "/review/1",
+            json={
+                "revision": first["revision"],
+                "validate": True,
+                "edits": {"0": "Beta"},
+            },
+        ).json()
+        final = url + "/result?format=pdf&final=true"
+        sealed = client.get(final).content
+        changed = client.put(
+            url + "/review/1",
+            json={
+                "revision": approved["revision"],
+                "validate": False,
+                "edits": {},
+                "settings": {"font_size": 30, "transcriber_note": "Une note."},
+            },
+        )
+        assert changed.status_code == 200, changed.text
+        view = changed.json()
+        assert (
+            view["settings"]["font_size"] == 30
+            and view["transcriber_note"] == "Une note."
+        )
+        assert view["validated"] == [] and view["blocks"][0]["text"] == "Beta"
+        result = Document(BytesIO(client.get(url + "/result").content))
+        assert result.paragraphs[-1].runs[0].font.size.pt == 30
+        assert client.get(final).content == sealed
+        assert (
+            client.get("/profiles/" + profile["id"]).json()["font_size"]
+            == profile_settings["font_size"]
+        )
+        assert (
+            client.put(
+                url + "/review/1",
+                json={
+                    "revision": approved["revision"],
+                    "validate": False,
+                    "edits": {},
+                    "settings": {"font_size": 26},
+                },
+            ).status_code
+            == 409
+        )
+        monkeypatch.setattr(
+            "src.adapters.review.render_document", lambda *_args, **_kwargs: ([], "")
+        )
+        before_failure = client.get(url + "/result").content
+        failed = client.put(
+            url + "/review/1",
+            json={
+                "revision": view["revision"],
+                "validate": False,
+                "edits": {},
+                "settings": {"font_size": 26},
+            },
+        )
+        assert failed.status_code == 422
+        assert client.get(url + "/review/1").json()["revision"] == view["revision"]
+        assert client.get(url + "/result").content == before_failure
+        assert client.get(final).content == sealed

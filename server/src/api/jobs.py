@@ -259,7 +259,7 @@ def validate_pdf_result(job_id: UUID, request: Request) -> JobView:
                 raise HTTPException(503, "Le fichier résultat est indisponible.")
             if not result.with_suffix(".pdf").is_file():
                 if state and state["pages"]:
-                    review.inspect(state, job.profile)
+                    review.inspect(state, review.profile(state, job.profile))
                 else:
                     aids = job.profile.reading_aids
                     render_document(
@@ -286,6 +286,7 @@ class ReviewChange(BaseModel):
     revision: str
     approved: bool = Field(alias="validate")
     transcriber_note: TranscriberNote | None = None
+    settings: ProfileOverrides | None = None
     edits: dict[int, Annotated[str, Field(min_length=1, max_length=16000)]]
 
 
@@ -305,8 +306,8 @@ def _review_context(request, job_id, number):
 
 @router.get("/{job_id}/review/{number}")
 def read_review(request: Request, job_id: UUID, number: int):
-    _, review, state = _review_context(request, job_id, number)
-    return review.view(state, number)
+    job, review, state = _review_context(request, job_id, number)
+    return review.view(state, number, job.profile)
 
 
 @router.get("/{job_id}/review/{number}/source")
@@ -359,25 +360,55 @@ def _save_review_change(job, review, number, change):
             or any(ord(c) < 32 and c not in "\n\t" for c in text)
         ):
             raise HTTPException(422, "Correction de texte invalide.")
-    note_changed = "transcriber_note" in change.model_fields_set and (
-        change.transcriber_note or None
-    ) != state.get("transcriber_note")
-    if note_changed:
-        state["transcriber_note"] = change.transcriber_note or None
-    review.update(
-        state,
-        number,
-        change.edits,
-        change.approved,
-        job.profile,
-        note_changed=note_changed,
+    current = review.profile(state, job.profile).model_dump(mode="json")
+    proposed = (
+        change.settings.model_dump(mode="json", exclude_unset=True)
+        if change.settings
+        else {}
     )
-    return review.view(state, number)
+    if "transcriber_note" in change.model_fields_set:
+        proposed["transcriber_note"] = change.transcriber_note
+    note = proposed.pop("transcriber_note", current["transcriber_note"]) or None
+    if (
+        proposed.get("simplify_instructions", current["simplify_instructions"])
+        != current["simplify_instructions"]
+    ):
+        raise HTTPException(
+            422, "La reformulation des consignes se règle au moment de l’import."
+        )
+    changed = {key: value for key, value in proposed.items() if current[key] != value}
+    note_changed = note != (current["transcriber_note"] or None)
+    if change.settings is not None and not (
+        changed or note_changed or change.edits or change.approved
+    ):
+        return review.view(state, number, job.profile)
+    if note_changed:
+        state["transcriber_note"] = note
+    if changed:
+        state.setdefault("settings", {}).update(changed)
+    try:
+        review.update(
+            state,
+            number,
+            change.edits,
+            change.approved,
+            job.profile,
+            note_changed=note_changed,
+            settings_changed=bool(
+                changed or (note_changed and change.settings is not None)
+            ),
+        )
+    except InvalidDocument as error:
+        raise HTTPException(422, str(error)) from error
+    return review.view(state, number, job.profile)
 
 
 @router.get("/{job_id}/source-thumbnail")
 def source_thumbnail(
-    request: Request, job_id: UUID, page: Annotated[int, Query(ge=1)] = 1
+    request: Request,
+    job_id: UUID,
+    page: Annotated[int, Query(ge=1)] = 1,
+    size: Annotated[int, Query(ge=96, le=1500)] = 1500,
 ):
     from pypdfium2 import PdfiumError
 
@@ -387,7 +418,7 @@ def source_thumbnail(
     source = request.app.state.job_files.source_path(job_id, SourceFormat.PDF)
     try:
         return Response(
-            image_of(source, page),
+            image_of(source, page, size=size),
             media_type="image/png",
             headers={"Cache-Control": "private, max-age=3600"},
         )

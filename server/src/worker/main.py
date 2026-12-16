@@ -102,8 +102,9 @@ def process_next_job(
             number = (
                 claim.selected_pages[ordinal - 1] if claim.selected_pages else ordinal
             )
-            if claim.profile.max_exercises_per_page is not None and not isinstance(
-                page, OcrPage
+            if not isinstance(page, OcrPage) and (
+                claim.profile.max_exercises_per_page is not None
+                or claim.profile.page_layout == "double_a5"
             ):
                 page = OcrPage(number, tuple((OcrWord(line, False),) for line in page))
             if isinstance(page, OcrPage):
