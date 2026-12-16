@@ -821,3 +821,50 @@ def test_approved_pdf_keeps_the_validated_version_during_new_revisions(
             "Note validee."
             not in PdfReader(BytesIO(draft.content)).pages[0].extract_text()
         )
+
+
+def test_dtbook_job_can_export_its_approved_pdf_with_a_personal_note(
+    job_app, profile_settings, monkeypatch
+):
+    def render(path, font, **_settings):
+        doc = Document(path)
+        content = " ".join(p.text for p in doc.paragraphs)
+        assert "Une note pour ce livre." in content
+        path.with_suffix(".pdf").write_bytes(
+            build_pdf(b"BT /F1 14 Tf 50 350 Td (Titre) Tj ET")
+        )
+        return [content], ""
+
+    monkeypatch.setattr("src.worker.main.render_document", render)
+    with TestClient(job_app) as client:
+        profile = client.post(
+            "/profiles",
+            json={**profile_settings, "transcriber_note": "Note du profil."},
+        ).json()
+        xml = b'<dtbook version="2005-3" xmlns="http://www.daisy.org/z3986/2005/dtbook/"><book><bodymatter><level1><h1>Titre</h1><p>Texte source.</p></level1></bodymatter></book></dtbook>'
+        upload = client.post(
+            "/adaptations/jobs",
+            data={
+                "profile_id": profile["id"],
+                "profile_overrides": json.dumps(
+                    {"transcriber_note": "Une note pour ce livre."}
+                ),
+            },
+            files={"document": ("livre.xml", xml)},
+        )
+        assert upload.status_code == 202, upload.text
+        url = upload.headers["Location"]
+        assert process_next_job(job_app.state.jobs, job_app.state.job_files)
+        job = client.get(url).json()
+        assert (
+            job["source_format"] == "xml"
+            and job["status"] == "succeeded"
+            and job["pdf_available"]
+        )
+        assert not job["final_pdf_available"]
+        assert client.get(url + "/result?format=pdf&final=true").status_code == 409
+        approved = client.post(url + "/validate-pdf")
+        assert approved.status_code == 200, approved.text
+        assert approved.json()["final_pdf_available"]
+        pdf = client.get(url + "/result?format=pdf&final=true")
+        assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")

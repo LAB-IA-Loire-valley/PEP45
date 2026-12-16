@@ -15,6 +15,7 @@ class JobStatus(StrEnum):
 class SourceFormat(StrEnum):
     DOCX = "docx"
     PDF = "pdf"
+    XML = "xml"
 
 
 @dataclass(frozen=True)

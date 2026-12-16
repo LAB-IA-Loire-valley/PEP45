@@ -84,6 +84,12 @@ class WordFormatter:
                 "Le contenu n’est pas un document DOCX lisible."
             ) from error
 
+        return self.format_document(document, settings)
+
+    def format_document(
+        self, document: WordDocument, settings: ProfileSettings
+    ) -> bytes:
+        _apply_transcriber_note(document, None)
         apply_page_layout(document, settings.page_layout)
         if settings.page_layout is not None:
             fit_native_content(document)

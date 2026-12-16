@@ -77,13 +77,14 @@ def create_adaptation_job(
                 422, "Les réglages ponctuels du profil sont invalides."
             ) from error
         profile = profile.model_copy(update=overrides.model_dump(exclude_unset=True))
+    extension = PurePath(document.filename or "").suffix.lower()
     try:
-        source_format = SourceFormat(
-            PurePath(document.filename or "").suffix.lower()[1:]
+        source_format = (
+            SourceFormat.XML if extension == ".zip" else SourceFormat(extension[1:])
         )
     except ValueError as error:
         raise HTTPException(
-            415, "Seuls les fichiers DOCX et PDF sont pris en charge."
+            415, "Choisissez un PDF, un DOCX ou un DTBook (XML ou ZIP)."
         ) from error
     selected_pages = None
     if pages is not None:

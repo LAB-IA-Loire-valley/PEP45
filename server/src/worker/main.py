@@ -9,6 +9,7 @@ from time import monotonic, sleep, time
 from sqlalchemy.exc import OperationalError
 
 from src.adapters.database import build_engine
+from src.adapters.dtbook import read_dtbook
 from src.adapters.job_files import JobFiles
 from src.adapters.jobs import JobQueue
 from src.adapters.ocr import open_pdf_ocr
@@ -152,6 +153,10 @@ def process_next_job(
                     output = formatter.format_text_pages(
                         track_pages(pages), claim.profile
                     )
+            elif claim.source_format is SourceFormat.XML:
+                output = formatter.format_document(
+                    read_dtbook(source.read_bytes()), claim.profile
+                )
             else:
                 output = formatter.format(source.read_bytes(), claim.profile)
             progress("composition")
