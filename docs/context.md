@@ -1,68 +1,53 @@
-# Contexte du projet PEP45
+# PEP45 — État du progiciel
 
-État de reprise au 11 décembre 2026.
+Mis à jour le 16 décembre 2026. État de référence sur `dev` après la fusion de la [PR #64](https://github.com/LAB-IA-Loire-valley/PEP45/pull/64), commit `8aa09c9`. Ce document sert de point de reprise pour le développement et la recette.
 
-## Objectif
+## Objectif et périmètre
 
-PEP45 est un atelier local qui aide les transcripteurs de Pla’net, aux PEP du Loiret, à adapter des manuels et d’autres supports pédagogiques aux besoins d’un bénéficiaire. Le transcripteur importe le document brut, choisit un profil, lance l’adaptation, puis peut relire et corriger le résultat avant de le remettre à l’élève.
+PEP45 est un **progiciel métier d’aide à la transcription et à l’adaptation de documents** pour PLANET, aux PEP du Loiret. Il est accessible depuis un navigateur, avec les documents, la base et les modèles hébergés localement. Le transcripteur importe le brut, applique un profil, relit la première version, la corrige si nécessaire et valide le résultat avant de le remettre à l’élève.
 
-La cible est de générer automatiquement une adaptation fidèle à celle d’un transcripteur, avec le moins de retouches possible. L’élève doit pouvoir faire chaque exercice avec sa consigne, ses données, ses figures et ses zones de réponse. Les visuels utiles doivent retrouver leur rôle et leur place dans le document adapté. Les PDF et Word adaptés du corpus servent à comparer les résultats générés à partir du brut et du profil.
+L’adaptation doit préserver le sens et l’usage des exercices. Consignes, nombres, figures, légendes, tableaux et zones de réponse doivent rester associés et utilisables avec les réglages du profil. Les adaptations humaines du corpus servent de référence pour la recette. Le transcripteur garde la validation finale, et l’objectif est de réduire son temps de retouche.
 
-Le prototype prépare un usage local sur un PC ou un serveur dédié. L’équipe visée est de l’ordre d’une dizaine de personnes. La capacité, le matériel et les conditions du déploiement restent à valider. La gestion des comptes, le braille et l’audio ont été écartés du périmètre actuel du prototype. Les exigences d’hébergement et l’éventuel besoin HDS restent à clarifier avant le déploiement.
+Le prototype vise une petite équipe, de l’ordre d’une dizaine de personnes. La capacité simultanée reste à mesurer. La gestion des comptes et droits, le braille et l’audio ont été écartés du périmètre actuel. PowerPoint est une demande distincte du CDC. Les modalités d’exploitation et le périmètre HDS éventuel restent à clarifier avant le déploiement pérenne.
 
-## Décisions métier et UX
+## Fonctionnalités disponibles
 
-- Un profil est un ensemble de paramètres réutilisables enregistré en base. Il a un nom et peut avoir un auteur. Les documents du corpus illustrent le résultat attendu. Le prototype demande de saisir les réglages pris en charge dans l’interface.
-- Les trois vues validées sont **Adapter**, **Profils** et **Suivi**. Le transcripteur peut préparer et envoyer un autre document pendant qu’une adaptation est en cours. **Profils** permet de rechercher par nom ou auteur, d’éditer les réglages et d’appliquer un profil au document en préparation. **Suivi** conserve les tâches de l’onglet après rechargement.
-- L’atelier utilise le logo officiel des PEP Loiret et propose des liens vers l’association et le service Pla’net. [Parcours web et provenance du logo](parcours-web.md)
-- Le Word destiné à l’élève se compose du contenu adapté et des figures isolées ou reconstruites qui peuvent être replacées. Les messages techniques se trouvent dans le suivi ou les journaux. Le PDF brut reste consultable séparément.
-
-## Architecture et traitement
-
-| Composant | Rôle actuel |
+| Domaine | État actuel |
 | --- | --- |
-| `client/` | React, TypeScript et Vite. Profil, import, réglages ponctuels, état des tâches et téléchargement. |
-| `server/src/api/` | API FastAPI. Valide les fichiers et les réglages, gère les profils, met les tâches en file et sert les résultats. |
-| `server/src/domain/` | Paramètres d’adaptation, états des tâches et structures du document reconnu. |
-| `server/src/adapters/` | SQLAlchemy, stockage local, extraction PDF, OCR, Ollama et génération du Word. |
-| `server/src/worker/` | Prend les tâches de la file en arrière-plan et écrit le résultat. |
-| `server/migrations/` | Migrations Alembic. SQLite par défaut en local et PostgreSQL pris en charge. |
+| Navigation et suivi | Barre latérale **Accueil**, **Adapter**, **Profils**, **Suivi** et **Paramètres**. Les raccourcis sont dans les paramètres de l’atelier. L’utilisateur peut préparer une nouvelle adaptation pendant un traitement. Historique en base, recherche au fil de la saisie et chargement progressif des listes. |
+| Profils | Création, modification, suppression et recherche des profils nommés, avec auteur facultatif. Réglages par sections, aperçu et autocomplétion des polices locales. Chaque adaptation garde une copie des réglages et peut recevoir des ajustements propres au document. |
+| Imports | PDF natif, scanné ou hybride, DOCX et DTBook 2005-3 en XML ou en ZIP illustré. Référence ISBN/EAN facultative. Pour un PDF, choix des pages ou traitement du document entier. L’import DTBook a été vérifié sur un exemple synthétique. |
+| Typographie et mise en page | Police, corps de 14 à 36 points, gras, capitales, interligne, interlettrage et texte en gris. Préservation du script dans les DOCX reconnus. A4 portrait et paysage, double A5, A3 manuel et plafond de 2 à 6 exercices identifiés par feuille. |
+| Aides à la lecture | Colorisation des mots ou des syllabes, lettres muettes et phonèmes. L’aperçu et le PDF ajoutent les arcs syllabiques et les couleurs ou surlignages calculés sur les lignes réellement affichées, y compris en double A5. |
+| Exercices et repères | Reconstruction de blocs d’exercice et rattachement des figures, tableaux et zones de réponse que le moteur reconnaît. Premier cas d’encadrement du gras d’origine avec mise à jour des consignes reconnues dans Word. |
+| Relecture et exports | Éditeur de comparaison pour les PDF avec volets, zoom, navigation par page source et regroupement des feuilles adaptées. Corrections textuelles, validation par page et régénération des réglages. Note facultative du transcripteur dans le document adapté. Word éditable et PDF validé téléchargeables. Le dernier PDF validé reste disponible pendant la relecture d’une nouvelle version. |
 
-1. L’interface envoie le PDF ou le DOCX, le profil et les options de traitement à `POST /api/adaptations/jobs`. L’API sauvegarde le brut et une copie des réglages, puis renvoie `202` avec un identifiant. Les routes de l’API sont accessibles sans le préfixe `/api` lorsqu’on appelle FastAPI directement.
-2. Le worker traite directement les DOCX et les pages PDF en texte simple. Pour une page PDF qui nécessite l’OCR, le moteur rend la page avec PDFium, extrait les figures détectables et lit le texte et ses positions avec Tesseract et le français.
-3. Le worker appelle `POST http://127.0.0.1:11434/api/generate` pour faire relire les pages OCR avec du texte par **Qwen3‑VL 4B**. Le modèle reçoit l’image locale et des lignes à vérifier. Il retourne des corrections JSON. Le moteur contrôle les corrections et préserve les positions, les valeurs et les repères d’exercice. Ollama doit être démarré pour ce parcours.
-4. Le moteur réutilise les positions pour reconstruire les éléments qu’il sait détecter et applique les règles du profil au Word. L’interface suit l’état via `GET /api/adaptations/jobs/{id}` et télécharge le résultat via `GET /api/adaptations/jobs/{id}/result`.
+Les figures et tableaux restent modifiables dans Word. Les alertes techniques servent à la relecture dans l’atelier. La note du transcripteur peut expliquer à l’élève une convention de lecture de l’adaptation, par exemple le remplacement du gras pédagogique par un encadrement.
 
-## Ce que le prototype sait faire
+## Architecture actuelle
 
-- Gérer les profils côté API. Régler la police, la taille, le gras, l’interligne, les capitales, l’interlettrage et le texte en gris. La préservation de l’écriture script s’appuie sur les styles d’un DOCX.
-- Dans un DOCX, encadrer le gras pédagogique d’origine et ajuster les consignes qui désignent les mots concernés lorsque la règle les reconnaît.
-- Traiter une sélection de pages ou l’ensemble d’un PDF en une tâche et produire un Word éditable. Le test synthétique de sélection couvre 400 pages. Le temps de traitement de 400 pages avec Qwen reste à mesurer.
-- Détecter certains titres, colonnes et tableaux, récupérer des dessins vectoriels délimités et les replacer dans le Word. Les titres reconstruits peuvent avoir leur propre taille. Les exports excluent le bandeau OCR et les reproductions de pages brutes.
+- **Client** dans `client/`, avec React, TypeScript et Vite. Il envoie le document et les réglages à FastAPI, suit le traitement et présente la comparaison et les exports.
+- **Serveur** dans `server/`, avec FastAPI, SQLAlchemy et Alembic. SQLite convient à la recette locale, et la CI vérifie aussi PostgreSQL. L’API sauvegarde le brut et la copie du profil, puis remet une tâche à la file persistante. Le worker traite la tâche en arrière-plan.
+- **Extraction et structure** par PDFium pour les objets natifs. Surya fournit des blocs de mise en page et reconnaît le texte des scans quand il est configuré. Tesseract avec le français sert de secours. La structure conserve les repères source et regroupe les éléments par exercice.
+- **Interprétation locale** via les adaptateurs de vision et de texte Qwen. La vision aide à qualifier des blocs et à vérifier des associations ambiguës. La passe texte traite les changements de consigne autorisés. La recette A6000 a utilisé Surya 2.5 et le tag local quantifié `qwen4:35b-a3b-q4_K_M`. Le modèle dépend de la configuration du worker. [Étude A6000](etude-qualite-a6000.md)
+- **Composition et rendu** avec des règles de profil, un analyseur de lecture local sur CPU et un Word reconstruit avec python-docx. Le PDF paginé sert au calcul des arcs et des repères de lignes. La régénération des réglages de rendu réutilise la structure et les corrections déjà enregistrées.
 
-## Principales limites à vérifier
+## Reste à faire pour le prototype
 
-| Sujet | État et cible |
+| Priorité à valider | Travail et critère de vérification |
 | --- | --- |
-| Fidélité visuelle et pédagogique | Les figures déjà isolées peuvent être replacées. La reconstruction des schémas complexes, des légendes, des tableaux et des zones de réponse varie selon le PDF. Chaque exercice doit être vérifié comme un ensemble. |
-| Mise en page | Les styles Word et certaines structures existent. Les formats du profil, le découpage des exercices et la double pagination restent à reproduire sur les cas réels. |
-| Aides à la lecture | Le repérage des lignes réellement affichées, les arcs sous les syllabes et le codage des phonèmes ou lettres muettes restent à implémenter. |
-| Relecture et exports | Le Word est téléchargeable et éditable. La correction et la validation dans l’atelier, la note de transcripteur, l’export PDF et l’interopérabilité PPTX restent à traiter. |
+| 1. Repères pédagogiques et consignes | Étendre au soulignement d’origine, aux trois rendus demandés par le CDC (encadrer, souligner, surligner en noir) et aux PDF. Vérifier que la consigne continue de désigner les bons mots, même avec le gras global. Issues #24 et #27. |
+| 2. Tableaux, figures et exercices | Ajouter la recomposition des tableaux selon le profil et l’épaisseur des contours. Améliorer le placement et l’ajustement des figures ainsi que les zones de réponse. Vérifier les associations, les légendes, les mesures et la possibilité de réaliser chaque exercice après adaptation. Issues #25, #26 et #31. |
+| 3. Pagination et styles | Fiabiliser la double pagination selon la source, le maintien d’un exercice entier avec ses figures et les styles Word des titres, énoncés et exercices. Vérifier le plafond d’exercices sur des pages dont la structure est difficile à reconnaître. Issue #28. |
+| 4. Aides à la lecture et polices | Valider le flux de correction et de livraison Word lorsque les arcs et repères sont calculés dans le PDF paginé. Vérifier le script et les codes couleur d’origine depuis le PDF, ainsi que les prononciations ambiguës. Tester avec Arial, Verdana et Luciole réellement installées. |
+| 5. Recette XML | Tester un DTBook réel de PLANET, avec illustrations et formules si possible. Examiner les besoins des XML d’éditeur lorsque des exemples sont disponibles. Issue #15. |
 
-## Cas de recette
+Le CDC demande aussi **quatre retours terrain**, une **comparaison du PC et du serveur dédiés** sur la qualité et le temps de traitement, puis des **préconisations matérielles détaillées**. Mesurer le temps de retouche, les erreurs bloquantes et la qualité sur plusieurs profils et manuels. La sélection de 400 pages a été testée sur un document synthétique. Le traitement intégral d’un manuel réel de cette taille avec les modèles et plusieurs utilisateurs reste à mesurer. Le responsable tranche le périmètre et l’ordre des lots. [CDC PLANET](CDC/2026%2006%20PLANET%20-%20CDC%20IA%20TA.pdf)
 
-| Cas | Point de contrôle |
-| --- | --- |
-| **Baptiste · Le monde de Cléo** | Tester les pages physiques `4,9,20`. Vérifier les deux tableaux de la page imprimée 15, les rubriques Féminin et Masculin de la page 20 et les conjugaisons de la page 31. L’écart entre les 22 pt du profil et les tailles observées dans la référence a conduit à une recette avec 18 pt pour le corps et 22 pt pour les titres. |
-| **Florence · Maths en CE2** | Tester les pages physiques `1-2` pour contrôler les arcs, les centres, le segment A–B et leurs consignes. Un Word complet de 12 pages a été généré avec Qwen local. L’exercice des serpents, la mise en page et le tableau de la référence restent incomplets. |
-| **Éric · Maths en CE2** | Vérifier les pièces, le billet, le quadrillage et leurs consignes. La récupération de certaines figures a été contrôlée. Le format double A5 du profil reste à produire. |
-| **Odéon · Lecture Piano** | Vérifier Luciole 22, le gras, l’interligne et le motif jaune une ligne sur deux. Les réglages typographiques ont été contrôlés. Le motif reste à produire. |
+## Recette et reprise
 
-Voir [la recette de reconstruction](recette-reconstruction-manuels.md) et [les vérifications par fonctionnalité](recette-adaptations.md). Le cahier des charges se trouve dans `docs/CDC/` et le corpus dans `data/profiles/` du checkout principal. Les données réelles et les exports de recette restent dans le stockage local, hors de Git. Les tests versionnés utilisent des exemples synthétiques ou autorisés.
-
-## Reprendre le développement
-
-- Le lot reconstruction, Qwen et refonte de l’atelier a été développé sur `feature/reconstruction-manuels`, depuis `dev` au commit `c51fb41`. Le dossier de travail local utilisé pour les recettes est `.worktrees/reconstruction-manuels`.
-- Pour lancer cette version, suivre [les commandes WSL](recette-reconstruction-manuels.md#démarrer-la-branche-dans-wsl). Elles démarrent l’API sur le port `8001`, le worker avec la même base et le même stockage, et l’interface sur le port `5181`. Appliquer `alembic upgrade head` depuis `server/` avant de lancer l’API.
-- La dernière vérification a compté 101 tests serveur et 14 tests client réussis. Le formatage, le lint et le build client ont été contrôlés. La recette Chromium a vérifié deux envois successifs, la reprise après rechargement et le téléchargement d’un Word généré par le worker.
-- Suivre [AGENTS.md](../AGENTS.md) pour le TDD, les branches issues de `dev`, les petits commits par étape d’issue, le compte rendu et la validation. Le responsable tranche les décisions de périmètre, d’UX, d’architecture, d’outils et de déploiement. La CI GitHub Actions contrôle le client et le serveur, avec SQLite et PostgreSQL pour le backend.
+- La référence fusionnée a passé la CI GitHub, **192 tests backend** sur le serveur de recette avec Tesseract activé et **28 tests client**. La navigation a été vérifiée dans Chromium de 390 à 1 440 pixels. Le résultat d’une recette ciblée s’applique aux cas testés.
+- Démarrer depuis `dev`, appliquer `alembic upgrade head` depuis `server/`, puis utiliser la même base et le même stockage pour l’API et le worker. Installer les dépendances du moteur de lecture avec `npm ci --prefix server/reading-engine --ignore-scripts` depuis la racine. [Démarrage local](recette-adaptations.md) · [Recette de l’éditeur](editeur-comparaison.md) · [Export et DTBook](recette-export-final-dtbook.md)
+- Pour une recette représentative, vérifier les tableaux et rubriques de Baptiste dans *Le monde de Cléo*, les figures et problèmes de Florence et Éric dans *Maths en CE2*, et les blancs et repères colorés dans *Lecture Piano*. Ajouter des pages inédites pour vérifier la généralisation. [Recette des exercices](recette-exercices.md) · [Mise en page](recette-mise-en-page.md) · [Aides à la lecture](recette-aides-lecture.md)
+- Les sources et références métier restent dans `data/profiles/` et les résultats de recette dans le stockage local. Les données réelles restent hors Git. Les tests versionnés utilisent des exemples synthétiques ou autorisés.
+- Lire [AGENTS.md](../AGENTS.md) pour le TDD, les branches issues de `dev`, la validation et les commits par étape. Maintenir ici l’état livré, les limites, les travaux restants et les références de recette à chaque changement du progiciel.
