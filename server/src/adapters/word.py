@@ -18,6 +18,8 @@ from docx.text.paragraph import Paragraph
 from docx.text.run import Run
 from lxml.etree import XMLSyntaxError
 
+from src.adapters.reading_aids import ReadingAnalysisUnavailable, apply_reading_aids
+from src.adapters.word_arcs import clear_arc_marks
 from src.adapters.word_colors import apply_grayscale_text
 from src.adapters.word_emphasis import frame_source_bold
 from src.adapters.word_layout import (
@@ -156,6 +158,7 @@ class WordFormatter:
 
     @staticmethod
     def _apply_styles(document: WordDocument, settings: ProfileSettings) -> bytes:
+        clear_arc_marks(document)
         parts = [document.part]
         parts.extend(
             part
@@ -199,6 +202,15 @@ class WordFormatter:
 
         if settings.grayscale:
             apply_grayscale_text(document, [part.element for part in parts])
+        try:
+            apply_reading_aids(
+                document,
+                (Paragraph(p, document) for p in document.element.body.iter(qn("w:p"))),
+                settings,
+                _uses_script,
+            )
+        except ReadingAnalysisUnavailable as error:
+            raise InvalidDocument(str(error)) from error
         output = BytesIO()
         document.save(output)
         return output.getvalue()

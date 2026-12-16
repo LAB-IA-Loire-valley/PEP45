@@ -1,6 +1,7 @@
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
+    JSON,
     Boolean,
     Column,
     Float,
@@ -37,6 +38,7 @@ profiles_table = Table(
     Column("heading_font_size", Integer()),
     Column("page_layout", String(20)),
     Column("max_exercises_per_page", Integer()),
+    Column("reading_aids", JSON(none_as_null=True)),
     Column("black_title_banner", Boolean(), nullable=False, server_default=false()),
     Column("simplify_instructions", Boolean(), nullable=False, server_default=false()),
 )

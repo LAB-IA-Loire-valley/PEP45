@@ -2,9 +2,12 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import BaseModel, Field
 
 from src.adapters.profiles import ProfileRepository
+from src.adapters.reading_aids import ReadingAnalysisUnavailable, preview_annotations
 from src.domain.profiles import Profile, ProfileSettings
+from src.domain.reading import ReadingAids
 
 router = APIRouter(prefix="/profiles", tags=["profiles"])
 
@@ -35,6 +38,20 @@ def create_profile(
     profile = repository.create(settings)
     response.headers["Location"] = f"/profiles/{profile.id}"
     return profile
+
+
+class ReadingPreviewRequest(BaseModel):
+    text: Annotated[str, Field(max_length=180)]
+    aids: ReadingAids
+    grayscale: bool = False
+
+
+@router.post("/reading-preview")
+def preview_reading(request: ReadingPreviewRequest):
+    try:
+        return preview_annotations(request.text, request.aids, request.grayscale)
+    except ReadingAnalysisUnavailable as error:
+        raise HTTPException(503, str(error)) from error
 
 
 @router.get("/{profile_id}")

@@ -11,6 +11,8 @@ from pydantic import (
     field_validator,
 )
 
+from src.domain.reading import ReadingAids
+
 Font = Literal["Arial", "Luciole", "Verdana"]
 PageLayout = Literal[
     "portrait", "landscape", "double_a5", "a3_portrait", "a3_landscape"
@@ -53,6 +55,7 @@ class ProfileSettings(BaseModel):
     heading_font_size: FontSize | None = None
     page_layout: PageLayout | None = None
     max_exercises_per_page: ExerciseLimit | None = None
+    reading_aids: ReadingAids | None = None
     black_title_banner: StrictBool = False
     simplify_instructions: StrictBool = False
 
@@ -72,6 +75,7 @@ class ProfileOverrides(BaseModel):
     heading_font_size: FontSize | None = None
     page_layout: PageLayout | None = None
     max_exercises_per_page: ExerciseLimit | None = None
+    reading_aids: ReadingAids | None = None
     black_title_banner: StrictBool | None = None
     simplify_instructions: StrictBool | None = None
 

@@ -58,7 +58,7 @@ def create_adaptation_job(
     repository: Repository,
     pages: Annotated[str | None, Form(max_length=200)] = None,
     isbn_ean: Annotated[str | None, Form(max_length=32)] = None,
-    profile_overrides: Annotated[str | None, Form(max_length=512)] = None,
+    profile_overrides: Annotated[str | None, Form(max_length=4096)] = None,
 ) -> JobView:
     profile = require_profile(repository, profile_id)
     if profile_overrides is not None:
