@@ -41,5 +41,8 @@
 
 ## Documentation
 
+- Lire [docs/context.md](docs/context.md) au début de chaque intervention sur le progiciel. Il indique l’état livré, les limites et les travaux restants.
+- Mettre à jour `docs/context.md` à chaque changement du progiciel dans le même lot que le code. Y consigner les fonctionnalités touchées, les décisions validées, les vérifications, les limites et la suite qui a changé. Indiquer si le changement est en recette ou déjà intégré à `dev`.
+
 - Placer toute documentation supplémentaire dans `docs/`. Y consigner les décisions validées et les procédures qui doivent rester consultables.
 - Utiliser `docs/CDC/` comme source du besoin métier et `data/profiles/` comme corpus d’exemples local. Soumettre les écarts entre les deux au responsable.
