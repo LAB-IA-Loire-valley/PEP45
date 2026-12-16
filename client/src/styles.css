@@ -1097,3 +1097,9 @@ select:disabled {
   height: 0.3em;
   pointer-events: none;
 }
+
+.reading-line-options {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}

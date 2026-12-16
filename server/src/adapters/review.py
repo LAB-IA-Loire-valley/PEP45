@@ -17,11 +17,13 @@ from pypdf import PdfReader
 from pypdfium2 import PdfDocument
 
 from src.adapters.job_files import JobFiles
+from src.adapters.pdf_line_marking import mark_rendered_lines
 from src.adapters.pdf_reading_arcs import draw_reading_arcs
 from src.adapters.reading_aids import unresolved_words
 from src.adapters.word import WordFormatter
 from src.adapters.word_arcs import document_for_arc_render
 from src.domain.ocr import OcrPage, OcrParagraph, OcrWord, SourceFigure
+from src.domain.reading import LineMarking
 
 logger = logging.getLogger(__name__)
 PAGE = TypeAdapter(OcrPage)
@@ -41,7 +43,15 @@ def split_exercise(text, rendered):
     )
 
 
-def render_document(path: Path, font: str, *, arcs: bool = False):
+def render_document(
+    path: Path,
+    font: str,
+    *,
+    arcs: bool = False,
+    lines: LineMarking | None = None,
+    double_a5: bool = False,
+    grayscale: bool = False,
+):
     converter = shutil.which("libreoffice")
     if not converter:
         return [], "Aperçu indisponible. Vérifier la pagination dans Word."
@@ -76,6 +86,17 @@ def render_document(path: Path, font: str, *, arcs: bool = False):
                 rendered = illustrated
                 if positioned != len(markers):
                     warning = "Certains arcs sont à vérifier dans le PDF."
+            if lines:
+                marked = work / "lignes-reperees.pdf"
+                with PDF_LOCK:
+                    mark_rendered_lines(
+                        rendered,
+                        marked,
+                        lines,
+                        double_a5=double_a5,
+                        grayscale=grayscale,
+                    )
+                rendered = marked
             with PdfReader(rendered) as pdf:
                 pages = [p.extract_text() for p in pdf.pages]
             JobFiles._write(path.with_suffix(".pdf"), rendered.read_bytes())
@@ -184,10 +205,14 @@ class Review:
         return self.root / state["file"]
 
     def inspect(self, state, profile):
+        aids = profile.reading_aids
         rendered, warning = render_document(
             self.result(state),
             profile.font,
-            arcs=bool(profile.reading_aids and profile.reading_aids.arcs),
+            arcs=bool(aids and aids.arcs),
+            lines=aids.lines if aids else None,
+            double_a5=profile.page_layout == "double_a5",
+            grayscale=profile.grayscale,
         )
         state.update(warning=warning, preview=len(rendered), alerts={}, mapping={})
         for n in state["pages"]:
@@ -203,7 +228,6 @@ class Review:
                 for w in b.words
             ):
                 issues.append("Relire les mots surlignés.")
-            aids = profile.reading_aids
             if aids:
                 sample = " ".join(
                     w.text

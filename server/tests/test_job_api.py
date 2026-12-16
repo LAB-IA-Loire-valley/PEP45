@@ -708,13 +708,23 @@ def test_text_only_columns_trigger_layout_without_simplifying(
         assert calls == [1]
 
 
-def test_docx_with_arcs_exposes_the_paged_pdf_download(
-    job_app, profile_settings, monkeypatch
+@pytest.mark.parametrize(
+    "reading_aids",
+    [
+        {"arcs": True},
+        {"lines": {"mode": "highlight", "palette": ["FFEE66"], "cadence": 2}},
+    ],
+)
+def test_docx_with_paginated_reading_aids_exposes_pdf_download(
+    job_app, profile_settings, monkeypatch, reading_aids
 ):
     from pypdf import PdfWriter
 
-    def render(path, font, *, arcs):
-        assert arcs and font == profile_settings["font"]
+    def render(path, font, *, arcs, lines, double_a5, grayscale):
+        assert arcs == reading_aids.get("arcs", False)
+        assert font == profile_settings["font"]
+        assert (lines.model_dump() if lines else None) == reading_aids.get("lines")
+        assert double_a5 and not grayscale
         writer = PdfWriter()
         writer.add_blank_page(842, 595)
         writer.write(path.with_suffix(".pdf"))
@@ -723,7 +733,12 @@ def test_docx_with_arcs_exposes_the_paged_pdf_download(
     monkeypatch.setattr("src.worker.main.render_document", render)
     with TestClient(job_app) as client:
         profile = client.post(
-            "/profiles", json={**profile_settings, "reading_aids": {"arcs": True}}
+            "/profiles",
+            json={
+                **profile_settings,
+                "page_layout": "double_a5",
+                "reading_aids": reading_aids,
+            },
         ).json()
         response = client.post(
             "/adaptations/jobs",

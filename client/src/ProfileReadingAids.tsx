@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   previewReading,
+  type LineMarking,
   type ReadingAids,
   type ReadingPhoneme,
   type ReadingPreview,
@@ -88,12 +89,13 @@ export function ProfileReadingAids({
   grayscale: boolean;
 }) {
   const [aids, setAids] = useState(initial ?? defaults);
-  const enabled =
+  const textAidsEnabled =
     aids.color_mode !== "off" ||
     aids.arcs ||
     aids.silent_color ||
     aids.preserve_source ||
     aids.phonemes.length > 0;
+  const enabled = textAidsEnabled || Boolean(aids.lines);
   const available = sounds.filter(
     (sound) => !aids.phonemes.some((entry) => entry.sound === sound),
   );
@@ -132,45 +134,11 @@ export function ProfileReadingAids({
       />
       {aids.color_mode !== "off" && (
         <>
-          <div className="reading-palette" aria-label="Palette d’alternance">
-            {aids.palette.map((color, i) => (
-              <span className="reading-swatch" key={i}>
-                <ColorInput
-                  color={color}
-                  label={"Couleur " + (i + 1)}
-                  onChange={(value) =>
-                    setAids({
-                      ...aids,
-                      palette: aids.palette.map((old, j) =>
-                        i === j ? value : old,
-                      ),
-                    })
-                  }
-                />
-                {aids.palette.length > 1 && (
-                  <IconButton
-                    icon="close"
-                    label={"Retirer la couleur " + (i + 1)}
-                    onClick={() =>
-                      setAids({
-                        ...aids,
-                        palette: aids.palette.filter((_, j) => i !== j),
-                      })
-                    }
-                  />
-                )}
-              </span>
-            ))}
-            {aids.palette.length < 6 && (
-              <IconButton
-                icon="plus"
-                label="Ajouter une couleur"
-                onClick={() =>
-                  setAids({ ...aids, palette: [...aids.palette, "516B35"] })
-                }
-              />
-            )}
-          </div>
+          <ReadingPalette
+            palette={aids.palette}
+            label="Palette d’alternance"
+            onChange={(palette) => setAids({ ...aids, palette })}
+          />
           <ChoiceTiles
             label={
               aids.color_mode === "words"
@@ -318,8 +286,116 @@ export function ProfileReadingAids({
           </div>
         ))}
       </div>
-      {enabled && <ReadingSample aids={aids} grayscale={grayscale} />}
+      {textAidsEnabled && <ReadingSample aids={aids} grayscale={grayscale} />}
+      <ReadingLines
+        settings={aids.lines ?? null}
+        onChange={(lines) => setAids({ ...aids, lines })}
+      />
     </fieldset>
+  );
+}
+
+function ReadingPalette({
+  palette,
+  label,
+  onChange,
+}: {
+  palette: string[];
+  label: string;
+  onChange: (palette: string[]) => void;
+}) {
+  return (
+    <div className="reading-palette" role="group" aria-label={label}>
+      {palette.map((color, i) => (
+        <span className="reading-swatch" key={i}>
+          <ColorInput
+            color={color}
+            label={label + " · couleur " + (i + 1)}
+            onChange={(value) =>
+              onChange(
+                palette.map((previous, j) => (i === j ? value : previous)),
+              )
+            }
+          />
+          {palette.length > 1 && (
+            <IconButton
+              icon="close"
+              label={label + " · retirer la couleur " + (i + 1)}
+              onClick={() => onChange(palette.filter((_, j) => i !== j))}
+            />
+          )}
+        </span>
+      ))}
+      {palette.length < 6 && (
+        <IconButton
+          icon="plus"
+          label={label + " · ajouter une couleur"}
+          onClick={() => onChange([...palette, "516B35"])}
+        />
+      )}
+    </div>
+  );
+}
+
+function ReadingLines({
+  settings,
+  onChange,
+}: {
+  settings: LineMarking | null;
+  onChange: (settings: LineMarking | null) => void;
+}) {
+  return (
+    <div className="reading-line-options">
+      <ChoiceTiles
+        label="Repérage des lignes"
+        name="reading_lines_mode"
+        value={settings?.mode ?? "off"}
+        options={[
+          { value: "off", label: "Aucun" },
+          { value: "color", label: "Couleur du texte" },
+          { value: "highlight", label: "Surlignage" },
+        ]}
+        onChange={(mode) =>
+          onChange(
+            mode === "off"
+              ? null
+              : {
+                  mode: mode as LineMarking["mode"],
+                  cadence: settings?.cadence ?? 1,
+                  palette:
+                    mode === settings?.mode
+                      ? settings.palette
+                      : [mode === "color" ? "24558D" : "FFEE79"],
+                },
+          )
+        }
+      />
+      {settings && (
+        <>
+          <ChoiceTiles
+            label="Lignes à marquer"
+            name="reading_lines_cadence"
+            value={String(settings.cadence)}
+            options={[
+              { value: "1", label: "Toutes" },
+              { value: "2", label: "Une sur deux" },
+              { value: "3", label: "Une sur trois" },
+            ]}
+            onChange={(cadence) =>
+              onChange({ ...settings, cadence: Number(cadence) })
+            }
+          />
+          <ReadingPalette
+            palette={settings.palette}
+            label="Palette des lignes"
+            onChange={(palette) => onChange({ ...settings, palette })}
+          />
+          <small className="field-hint">
+            Le motif suit les lignes visibles dans l’aperçu et le PDF.
+          </small>
+        </>
+      )}
+    </div>
   );
 }
 

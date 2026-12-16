@@ -134,8 +134,17 @@ def process_next_job(
             files.write_result(claim.id, claim.claim_id, output)
             if processed:
                 review_pages = list(review.start(processed, claim.profile))
-            elif claim.profile.reading_aids and claim.profile.reading_aids.arcs:
-                render_document(review.original, claim.profile.font, arcs=True)
+            else:
+                aids = claim.profile.reading_aids
+                if aids and (aids.arcs or aids.lines):
+                    render_document(
+                        review.original,
+                        claim.profile.font,
+                        arcs=aids.arcs,
+                        lines=aids.lines,
+                        double_a5=claim.profile.page_layout == "double_a5",
+                        grayscale=claim.profile.grayscale,
+                    )
         except (InvalidDocument, DocumentTooLarge, OcrError) as error:
             queue.finish(claim, error=str(error))
         except Exception as error:

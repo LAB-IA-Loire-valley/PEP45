@@ -4,10 +4,17 @@ export interface ReadingPhoneme {
   style: "bold" | "underline" | null;
 }
 
+export interface LineMarking {
+  mode: "color" | "highlight";
+  palette: string[];
+  cadence: number;
+}
+
 export interface ReadingAids {
   color_mode: "off" | "words" | "syllables";
   palette: string[];
   cadence: number;
+  lines?: LineMarking | null;
   arcs: boolean;
   arc_color: string;
   silent_color: string | null;

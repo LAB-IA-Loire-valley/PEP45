@@ -67,6 +67,14 @@ class PhonemeMark(BaseModel):
         return self
 
 
+class LineMarking(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["color", "highlight"]
+    palette: Annotated[list[Color], Field(min_length=1, max_length=6)]
+    cadence: Annotated[int, Field(strict=True, ge=1, le=3)] = 1
+
+
 class ReadingAids(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -75,6 +83,7 @@ class ReadingAids(BaseModel):
         default_factory=lambda: ["AA2030", "24558D"]
     )
     cadence: Annotated[int, Field(strict=True, ge=1, le=3)] = 1
+    lines: LineMarking | None = None
     arcs: StrictBool = False
     arc_color: Color = "24558D"
     silent_color: Color | None = None

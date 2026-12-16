@@ -25,3 +25,17 @@ Pour revoir un fichier obtenu avec l’ancienne méthode, relancer l’adaptatio
 Le document réel de 54 pages en double A5 a été régénéré avec la police Abyssinica SIL à 23 points et un interlettrage de 2 points. Les caractères sont restés dans le même ordre sur chacune des 54 pages et à la même hauteur que dans le rendu témoin. Les arcs sont tracés dans leur colonne et les lettres muettes gardent leur couleur. Le cas synthétique force aussi des passages à la ligne et des changements de colonne.
 
 La recette dans Chromium a téléchargé le Word et le PDF depuis **Suivi**. Une correction via l’éditeur a régénéré les arcs de la page, avec le même document paginé dans l’aperçu et le téléchargement.
+
+## Repérage des lignes affichées · #17
+
+Dans **Profils → Aides à la lecture → Repérage des lignes**, choisir **Couleur du texte** ou **Surlignage**, puis **Toutes**, **Une sur deux** ou **Une sur trois**. La palette suit l’ordre des lignes marquées. En double A5, le motif commence en haut de chaque colonne. Il recommence sur chaque feuille. Les repères de pagination de PEP45 et les titres en blanc sur bandeau sont exclus.
+
+1. Créer un profil en DejaVu Sans 18 points, format **A4 portrait**. Choisir **Surlignage**, **Une sur deux** et une couleur jaune. Adapter un paragraphe assez long pour revenir à la ligne plusieurs fois.
+2. Refaire le même essai en **Double A5** et augmenter la police à 24 points. Dans **Suivi → Télécharger le PDF**, contrôler les nouvelles lignes affichées et la reprise du motif en haut de chaque colonne. Pour le motif jaune, vert et bleu, choisir **Toutes** et régler les trois couleurs dans cet ordre.
+3. Choisir **Couleur du texte** et essayer deux couleurs contrastées. Activer aussi le marquage des lettres muettes. Le repérage colore le texte sombre ordinaire et les lettres déjà codées gardent leur couleur.
+
+Le calcul intervient sur le PDF paginé. L’aperçu et le PDF téléchargé utilisent le même rendu. Une correction dans l’éditeur déclenche un nouveau calcul sur les lignes affichées. Le Word éditable conserve les réglages typographiques et les marques par caractère.
+
+La recette de ce lot compare les positions des caractères et la présence des figures sur 54 pages en double A5, dans les deux modes. Dans Chromium, le même Word a été adapté en A4 portrait à 18 points et en double A5 à 24 points. Les deux PDF ont été téléchargés depuis Suivi.
+
+La première page de *Lecture Piano* du profil Odéon a aussi été adaptée avec un surlignage jaune une ligne sur deux. Le serveur de recette a rendu le PDF en DejaVu Sans en remplacement de Luciole. Le motif a été calculé sur ce rendu.
