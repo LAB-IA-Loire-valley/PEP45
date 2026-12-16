@@ -1,8 +1,26 @@
+export interface ReadingPhoneme {
+  sound: string;
+  color: string | null;
+  style: "bold" | "underline" | null;
+}
+
+export interface ReadingAids {
+  color_mode: "off" | "words" | "syllables";
+  palette: string[];
+  cadence: number;
+  arcs: boolean;
+  arc_color: string;
+  silent_color: string | null;
+  preserve_source: boolean;
+  phonemes: ReadingPhoneme[];
+}
+
 export type PageLayout =
   "portrait" | "landscape" | "double_a5" | "a3_portrait" | "a3_landscape";
 
 export interface AdaptationSettings {
   page_layout?: PageLayout | null;
+  reading_aids?: ReadingAids | null;
   max_exercises_per_page?: number | null;
   font: string;
   font_size: number;
@@ -38,6 +56,7 @@ export interface AdaptationJob {
   attempts: number;
   error: string | null;
   result_url: string | null;
+  pdf_available?: boolean;
   review_pages?: number[];
   review_available?: boolean;
   validated?: boolean;
@@ -138,8 +157,12 @@ export function previewPdf(
   });
 }
 
-export function getResultUrl(id: string): string {
-  return `/api/adaptations/jobs/${encodeURIComponent(id)}/result`;
+export function getResultUrl(
+  id: string,
+  format: "docx" | "pdf" = "docx",
+): string {
+  const url = `/api/adaptations/jobs/${encodeURIComponent(id)}/result`;
+  return format === "pdf" ? `${url}?format=pdf` : url;
 }
 
 export interface ReviewPage {
@@ -173,5 +196,32 @@ export function saveReview(
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ revision: page.revision, edits, validate }),
+  });
+}
+
+export interface ReadingPreview {
+  words: {
+    arc: string | null;
+    parts: {
+      text: string;
+      color: string | null;
+      style: "bold" | "underline" | null;
+    }[];
+  }[];
+  unresolved: string[];
+  protected: boolean;
+}
+
+export function previewReading(
+  text: string,
+  aids: ReadingAids,
+  grayscale: boolean,
+  signal: AbortSignal,
+): Promise<ReadingPreview> {
+  return request("/profiles/reading-preview", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text, aids, grayscale }),
+    signal,
   });
 }

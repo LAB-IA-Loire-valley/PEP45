@@ -89,6 +89,11 @@ export function JobList({
               {job?.review_available && (
                 <ReviewPanel job={job} onUpdate={() => onRetry(id)} />
               )}
+              {status === "succeeded" && job?.pdf_available && (
+                <a className="secondary-button" href={getResultUrl(id, "pdf")}>
+                  Télécharger le PDF
+                </a>
+              )}
               {error ? (
                 <button
                   type="button"

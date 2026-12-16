@@ -7,6 +7,7 @@ import {
   type ProfileSettings,
   type AdaptationSettings,
 } from "./api";
+import { ProfileReadingAids } from "./ProfileReadingAids";
 import { messageFrom } from "./useJobTracking";
 
 type Props = { onDismiss: () => void } & (
@@ -37,6 +38,7 @@ export function ProfileEditor(props: Props) {
     size: String(typography?.font_size ?? 18),
     spacing: Number(typography?.line_spacing ?? 1.5),
     bold: typography?.bold ?? false,
+    grayscale: typography?.grayscale ?? false,
   });
   const sampleSize = Math.min(36, Math.max(14, Number(sample.size) || 18));
 
@@ -54,6 +56,7 @@ export function ProfileEditor(props: Props) {
     const form = new FormData(event.currentTarget);
     const letterSpacing = form.get("letter_spacing");
     const headingSize = form.get("heading_font_size");
+    const readingAids = form.get("reading_aids");
     const formatting: AdaptationSettings = {
       font: String(form.get("font")),
       font_size: Number(form.get("font_size")),
@@ -62,6 +65,9 @@ export function ProfileEditor(props: Props) {
       uppercase: form.has("uppercase"),
       letter_spacing: letterSpacing ? Number(letterSpacing) : null,
       grayscale: form.has("grayscale"),
+      ...(readingAids || typography?.reading_aids
+        ? { reading_aids: readingAids ? JSON.parse(String(readingAids)) : null }
+        : {}),
       preserve_script: form.has("preserve_script"),
       box_source_bold: form.has("box_source_bold"),
       page_layout: (form.get("page_layout") ||
@@ -295,7 +301,10 @@ export function ProfileEditor(props: Props) {
                 <input
                   type="checkbox"
                   name="grayscale"
-                  defaultChecked={typography?.grayscale ?? false}
+                  checked={sample.grayscale}
+                  onChange={(event) =>
+                    setSample({ ...sample, grayscale: event.target.checked })
+                  }
                 />
                 Texte en nuances de gris
               </label>
@@ -313,6 +322,10 @@ export function ProfileEditor(props: Props) {
               </p>
             </details>
           </fieldset>
+          <ProfileReadingAids
+            initial={typography?.reading_aids}
+            grayscale={sample.grayscale}
+          />
           <fieldset className="profile-section">
             <legend>Mise en page et exercices</legend>
             <div className="field">
