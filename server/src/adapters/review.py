@@ -5,6 +5,7 @@ import logging
 import re
 import shutil
 import subprocess
+from contextlib import contextmanager
 from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
@@ -167,6 +168,15 @@ class Review:
             return replace(page, lines=tuple(p.words for p in blocks))
         return replace(page, paragraphs=tuple(blocks))
 
+    @contextmanager
+    def lock(self):
+        import fcntl
+
+        self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with (self.root / "lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            yield
+
     def view(self, state, number):
         page = self.read_page(state, number)
         blocks = page.paragraphs or tuple(OcrParagraph(row) for row in page.lines)
@@ -192,6 +202,8 @@ class Review:
             "blocks": entries,
             "alerts": state["alerts"].get(str(number), []),
             "preview": state["preview"],
+            "transcriber_note": state.get("transcriber_note"),
+            "final_pdf_available": self.final_pdf(state) is not None,
             "output_pages": state["mapping"].get(str(number), []),
         }
 
@@ -203,6 +215,17 @@ class Review:
         if not state or not state["file"]:
             return self.original
         return self.root / state["file"]
+
+    def final_pdf(self, state):
+        if not state:
+            return None
+        if "final_file" in state:
+            path = self.result({"file": state["final_file"]}).with_suffix(".pdf")
+        elif state["pages"] and set(state["validated"]) == set(state["pages"]):
+            path = self.result(state).with_suffix(".pdf")
+        else:
+            return None
+        return path if path.is_file() else None
 
     def inspect(self, state, profile):
         aids = profile.reading_aids
@@ -287,23 +310,44 @@ class Review:
                 state["alerts"][str(n)] = list(dict.fromkeys(issues))
 
     def start(self, pages, profile):
-        state = dict(pages=pages, changes={}, validated=[], file=None)
+        state = dict(
+            pages=pages,
+            changes={},
+            validated=[],
+            file=None,
+            transcriber_note=profile.transcriber_note,
+        )
         self.inspect(state, profile)
         self.publish(state)
         return tuple(map(int, state["alerts"]))
 
-    def update(self, state, number, edits, validate, profile):
-        if edits:
-            state["changes"].setdefault(str(number), {}).update(edits)
+    def update(self, state, number, edits, validate, profile, *, note_changed=False):
+        if "final_file" not in state and self.final_pdf(state):
+            state["final_file"] = state["file"]
+        if edits or note_changed:
+            if edits:
+                state["changes"].setdefault(str(number), {}).update(edits)
             state["file"] = uuid4().hex + ".docx"
             pages = (self.read_page(state, n) for n in state["pages"])
+            profile = profile.model_copy(
+                update={
+                    "transcriber_note": state.get(
+                        "transcriber_note", profile.transcriber_note
+                    ),
+                }
+            )
             output = WordFormatter().format_text_pages(pages, profile)
             JobFiles._write(self.result(state), output)
             self.inspect(state, profile)
-        validated = set(state["validated"])
+        validated = set() if note_changed else set(state["validated"])
         if validate:
             validated.add(number)
         else:
             validated.discard(number)
         state["validated"] = sorted(validated)
+        if (
+            validated == set(state["pages"])
+            and self.result(state).with_suffix(".pdf").is_file()
+        ):
+            state["final_file"] = state["file"]
         self.publish(state)

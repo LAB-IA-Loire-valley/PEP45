@@ -755,3 +755,69 @@ def test_docx_with_paginated_reading_aids_exposes_pdf_download(
         assert pdf.headers["content-type"] == "application/pdf"
         assert pdf.content.startswith(b"%PDF-")
         assert client.get(job["result_url"]).content.startswith(b"PK")
+
+
+def test_approved_pdf_keeps_the_validated_version_during_new_revisions(
+    job_app, profile_settings, monkeypatch
+):
+    from pypdf import PdfReader
+
+    def render(path, font, **_settings):
+        doc = Document(path)
+        content = " ".join(p.text for p in doc.paragraphs)
+        stream = f"BT /F1 14 Tf 50 350 Td ({content}) Tj ET".encode("cp1252")
+        path.with_suffix(".pdf").write_bytes(build_pdf(stream))
+        return [content], ""
+
+    monkeypatch.setattr("src.adapters.review.render_document", render)
+    with TestClient(job_app) as client:
+        profile = client.post(
+            "/profiles",
+            json={**profile_settings, "transcriber_note": "Note du profil."},
+        ).json()
+        source = build_pdf(b"BT /F1 14 Tf 50 350 Td (Alpha) Tj ET")
+        response = client.post(
+            "/adaptations/jobs",
+            data={"profile_id": profile["id"]},
+            files={"document": ("alpha.pdf", source)},
+        )
+        url = response.headers["Location"]
+        assert process_next_job(job_app.state.jobs, job_app.state.job_files)
+        final = url + "/result?format=pdf&final=true"
+        assert client.get(final).status_code == 409
+        before = client.get(url + "/review/1").json()
+        assert before["transcriber_note"] == "Note du profil."
+        reviewed = client.put(
+            url + "/review/1",
+            json={
+                "revision": before["revision"],
+                "validate": True,
+                "edits": {},
+                "transcriber_note": "Note validee.",
+            },
+        )
+        assert reviewed.status_code == 200
+        assert client.get(url).json()["final_pdf_available"]
+        sealed = client.get(final)
+        assert sealed.status_code == 200
+        assert (
+            "Note validee."
+            in PdfReader(BytesIO(sealed.content)).pages[0].extract_text()
+        )
+        newer = client.put(
+            url + "/review/1",
+            json={
+                "revision": reviewed.json()["revision"],
+                "validate": False,
+                "edits": {"0": "Beta"},
+                "transcriber_note": None,
+            },
+        )
+        assert newer.status_code == 200
+        assert client.get(final).content == sealed.content
+        draft = client.get(url + "/result?format=pdf")
+        assert "Beta" in PdfReader(BytesIO(draft.content)).pages[0].extract_text()
+        assert (
+            "Note validee."
+            not in PdfReader(BytesIO(draft.content)).pages[0].extract_text()
+        )
