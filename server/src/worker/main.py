@@ -20,7 +20,7 @@ from src.adapters.ollama_vision import (
     _generate,
 )
 from src.adapters.pdf_text import iter_pdf_pages
-from src.adapters.review import Review
+from src.adapters.review import Review, render_document
 from src.adapters.surya_reader import SuryaPageReader
 from src.adapters.word import DocumentTooLarge, InvalidDocument, WordFormatter
 from src.domain.jobs import Claim, SourceFormat
@@ -134,6 +134,8 @@ def process_next_job(
             files.write_result(claim.id, claim.claim_id, output)
             if processed:
                 review_pages = list(review.start(processed, claim.profile))
+            elif claim.profile.reading_aids and claim.profile.reading_aids.arcs:
+                render_document(review.original, claim.profile.font, arcs=True)
         except (InvalidDocument, DocumentTooLarge, OcrError) as error:
             queue.finish(claim, error=str(error))
         except Exception as error:

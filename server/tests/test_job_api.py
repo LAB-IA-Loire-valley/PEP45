@@ -706,3 +706,37 @@ def test_text_only_columns_trigger_layout_without_simplifying(
         )
         assert client.get(response.headers["Location"]).json()["status"] == "succeeded"
         assert calls == [1]
+
+
+def test_docx_with_arcs_exposes_the_paged_pdf_download(
+    job_app, profile_settings, monkeypatch
+):
+    from pypdf import PdfWriter
+
+    def render(path, font, *, arcs):
+        assert arcs and font == profile_settings["font"]
+        writer = PdfWriter()
+        writer.add_blank_page(842, 595)
+        writer.write(path.with_suffix(".pdf"))
+        return [""], ""
+
+    monkeypatch.setattr("src.worker.main.render_document", render)
+    with TestClient(job_app) as client:
+        profile = client.post(
+            "/profiles", json={**profile_settings, "reading_aids": {"arcs": True}}
+        ).json()
+        response = client.post(
+            "/adaptations/jobs",
+            data={"profile_id": profile["id"]},
+            files={"document": ("test.docx", _docx())},
+        )
+        url = response.headers["Location"]
+        assert client.get(url + "/result?format=pdf").status_code == 409
+        assert process_next_job(job_app.state.jobs, job_app.state.job_files)
+        job = client.get(url).json()
+        assert job["status"] == "succeeded"
+        assert job["pdf_available"]
+        pdf = client.get(job["result_url"] + "?format=pdf")
+        assert pdf.headers["content-type"] == "application/pdf"
+        assert pdf.content.startswith(b"%PDF-")
+        assert client.get(job["result_url"]).content.startswith(b"PK")

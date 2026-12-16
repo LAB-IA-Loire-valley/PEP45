@@ -17,7 +17,10 @@ from pypdf import PdfReader
 from pypdfium2 import PdfDocument
 
 from src.adapters.job_files import JobFiles
+from src.adapters.pdf_reading_arcs import draw_reading_arcs
+from src.adapters.reading_aids import unresolved_words
 from src.adapters.word import WordFormatter
+from src.adapters.word_arcs import document_for_arc_render
 from src.domain.ocr import OcrPage, OcrParagraph, OcrWord, SourceFigure
 
 logger = logging.getLogger(__name__)
@@ -38,39 +41,53 @@ def split_exercise(text, rendered):
     )
 
 
-def render_document(path: Path, font: str):
+def render_document(path: Path, font: str, *, arcs: bool = False):
     converter = shutil.which("libreoffice")
     if not converter:
         return [], "Aperçu indisponible. Vérifier la pagination dans Word."
     try:
         with TemporaryDirectory() as folder:
-            profile = Path(folder).as_uri()
+            work = Path(folder)
+            document, markers = document_for_arc_render(path) if arcs else (None, {})
+            source = path
+            if document is not None:
+                source = work / "syllabes.docx"
+                source.write_bytes(document)
             subprocess.run(
                 [
                     converter,
-                    "-env:UserInstallation=" + profile,
+                    "-env:UserInstallation=" + (work / "office").as_uri(),
                     "--headless",
                     "--convert-to",
                     "pdf",
                     "--outdir",
-                    str(path.parent),
-                    str(path),
+                    folder,
+                    str(source),
                 ],
                 check=True,
                 timeout=180,
                 capture_output=True,
             )
-        with PdfReader(path.with_suffix(".pdf")) as pdf:
-            pages = [p.extract_text() for p in pdf.pages]
-        warning = ""
+            rendered = work / source.with_suffix(".pdf").name
+            warning = ""
+            if markers:
+                illustrated = work / "adaptation-arcs.pdf"
+                _, positioned = draw_reading_arcs(rendered, illustrated, markers)
+                rendered = illustrated
+                if positioned != len(markers):
+                    warning = "Certains arcs sont à vérifier dans le PDF."
+            with PdfReader(rendered) as pdf:
+                pages = [p.extract_text() for p in pdf.pages]
+            JobFiles._write(path.with_suffix(".pdf"), rendered.read_bytes())
         if shutil.which("fc-match"):
             actual = subprocess.check_output(
                 ["fc-match", "-f", "%{family}", font], text=True, timeout=5
             )
             if font.casefold() not in actual.casefold().split(","):
-                warning = (
+                message = (
                     f"Aperçu en {actual}. Vérifier la pagination en {font} dans Word."
                 )
+                warning = " ".join(filter(None, (warning, message)))
         return pages, warning
     except Exception as error:
         logger.warning("Rendu du Word indisponible (%s).", type(error).__name__)
@@ -79,6 +96,8 @@ def render_document(path: Path, font: str):
 
 def image_of(path: Path, number: int) -> bytes:
     with PDF_LOCK, PdfDocument(path) as pdf:
+        if not 1 <= number <= len(pdf):
+            raise IndexError("Page indisponible")
         page = pdf[number - 1]
         try:
             bitmap = page.render(scale=1500 / max(page.get_size()))
@@ -165,7 +184,11 @@ class Review:
         return self.root / state["file"]
 
     def inspect(self, state, profile):
-        rendered, warning = render_document(self.result(state), profile.font)
+        rendered, warning = render_document(
+            self.result(state),
+            profile.font,
+            arcs=bool(profile.reading_aids and profile.reading_aids.arcs),
+        )
         state.update(warning=warning, preview=len(rendered), alerts={}, mapping={})
         for n in state["pages"]:
             page = self.read_page(state, n)
@@ -180,6 +203,25 @@ class Review:
                 for w in b.words
             ):
                 issues.append("Relire les mots surlignés.")
+            aids = profile.reading_aids
+            if aids:
+                sample = " ".join(
+                    w.text
+                    for b in blocks
+                    if isinstance(b, OcrParagraph)
+                    for w in b.words
+                )
+                unresolved = unresolved_words(sample, aids)
+                if unresolved:
+                    issues.append(
+                        "Aides à la lecture · vérifier « "
+                        + " », « ".join(unresolved[:5])
+                        + " »."
+                    )
+                if aids.preserve_source:
+                    issues.append(
+                        "Aides à la lecture · comparer le codage couleur avec le PDF d’origine."
+                    )
             label = page.source_label or n
             matches = [
                 i + 1

@@ -1,6 +1,6 @@
 from pathlib import PurePath
 from time import time
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Form, HTTPException, Request, Response, UploadFile
@@ -30,6 +30,7 @@ class JobView(BaseModel):
     attempts: int
     error: str | None = None
     result_url: str | None = None
+    pdf_available: bool = False
     review_pages: tuple[int, ...] = ()
     review_available: bool = False
     validated: bool = False
@@ -137,15 +138,15 @@ def preview_pdf(
 def get_adaptation_job(job_id: UUID, request: Request) -> JobView:
     job = _require_job(request.app.state.jobs, job_id)
     result_url = None
-    if job.status is JobStatus.SUCCEEDED:
+    state = None
+    pdf_available = False
+    if job.status is JobStatus.SUCCEEDED and job.claim_id is not None:
         result_url = str(
             request.url_for("download_adaptation_result", job_id=job.id).path
         )
-    state = None
-    if job.status == JobStatus.SUCCEEDED and job.source_format == SourceFormat.PDF:
-        state = Review(
-            request.app.state.job_files.result_path(job.id, job.claim_id)
-        ).state()
+        review = Review(request.app.state.job_files.result_path(job.id, job.claim_id))
+        state = review.state() if job.source_format is SourceFormat.PDF else None
+        pdf_available = review.result(state).with_suffix(".pdf").is_file()
     return JobView(
         id=job.id,
         status=job.status,
@@ -155,6 +156,7 @@ def get_adaptation_job(job_id: UUID, request: Request) -> JobView:
         attempts=job.attempts,
         error=job.error,
         result_url=result_url,
+        pdf_available=pdf_available,
         review_pages=tuple(
             int(n) for n in state["alerts"] if int(n) not in state["validated"]
         )
@@ -176,13 +178,22 @@ def get_adaptation_job(job_id: UUID, request: Request) -> JobView:
         }
     },
 )
-def download_adaptation_result(job_id: UUID, request: Request) -> FileResponse:
+def download_adaptation_result(
+    job_id: UUID, request: Request, format: Literal["docx", "pdf"] = "docx"
+) -> FileResponse:
     job = _require_job(request.app.state.jobs, job_id)
     if job.status is not JobStatus.SUCCEEDED or job.claim_id is None:
         raise HTTPException(409, "Le résultat n’est pas disponible.")
     path = request.app.state.job_files.result_path(job.id, job.claim_id)
     review = Review(path)
     path = review.result(review.state())
+    if format == "pdf":
+        pdf = path.with_suffix(".pdf")
+        if not pdf.is_file():
+            raise HTTPException(404, "Le PDF de cette adaptation est indisponible.")
+        return FileResponse(
+            pdf, filename="adaptation.pdf", media_type="application/pdf"
+        )
     if not path.is_file():
         raise HTTPException(503, "Le fichier résultat est indisponible.")
     return FileResponse(path, filename="adaptation.docx", media_type=DOCX_MEDIA_TYPE)
