@@ -179,8 +179,11 @@ export function Workspace() {
     if (!activeProfile) return;
     const fields = Object.keys(settings) as (keyof AdaptationSettings)[];
     const changes = fields
-      .filter(
-        (field) => (settings[field] ?? null) !== (activeProfile[field] ?? null),
+      .filter((field) =>
+        field === "reading_aids"
+          ? JSON.stringify(settings[field] ?? null) !==
+            JSON.stringify(activeProfile[field] ?? null)
+          : (settings[field] ?? null) !== (activeProfile[field] ?? null),
       )
       .map((field) => [field, settings[field]]);
     setOverrides(changes.length ? Object.fromEntries(changes) : null);
