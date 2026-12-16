@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 from shutil import copyfileobj
@@ -31,6 +32,16 @@ class JobFiles:
 
     def write_result(self, job_id: UUID, claim_id: UUID, content: bytes) -> None:
         self._write(self.result_path(job_id, claim_id), content)
+
+    def write_progress(self, job_id, claim_id, stage, page=None):
+        path = self.result_path(job_id, claim_id).with_suffix(".progress.json")
+        self._write(path, json.dumps({"stage": stage, "page": page}).encode())
+
+    def read_progress(self, job_id, claim_id):
+        if claim_id is None:
+            return None
+        path = self.result_path(job_id, claim_id).with_suffix(".progress.json")
+        return json.loads(path.read_bytes()) if path.is_file() else None
 
     @staticmethod
     def _write(path: Path, content: bytes | BinaryIO) -> None:

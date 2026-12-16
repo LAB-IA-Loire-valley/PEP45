@@ -7,7 +7,12 @@ import {
   type ProfileSettings,
   type AdaptationSettings,
 } from "./api";
+import { Icon, IconButton } from "./Icon";
 import { ProfileReadingAids } from "./ProfileReadingAids";
+import { ProfilePageSettings } from "./ProfilePageSettings";
+import { ChoiceTiles } from "./ChoiceTiles";
+import { FontPicker } from "./FontPicker";
+import { listFonts, type FontFamily } from "./api";
 import { messageFrom } from "./useJobTracking";
 
 type Props = { onDismiss: () => void } & (
@@ -19,18 +24,39 @@ type Props = { onDismiss: () => void } & (
   | {
       mode: "temporary";
       typography: AdaptationSettings;
-      onApply: (typography: AdaptationSettings) => void;
+      onApply: (typography: AdaptationSettings) => void | Promise<void>;
+      presentation?: "page";
+      profileName?: string | null;
     }
 );
 
 export function ProfileEditor(props: Props) {
   const { onDismiss } = props;
   const temporary = props.mode === "temporary";
+  const inline = temporary && props.presentation === "page";
   const profile = temporary ? null : props.profile;
   const typography = temporary ? props.typography : profile;
   const dialog = useRef<HTMLDialogElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
-  const fontInput = useRef<HTMLSelectElement>(null);
+  const [fonts, setFonts] = useState<FontFamily[]>(
+    ["Arial", "Luciole", "Verdana"].map((family) => ({
+      family,
+      installed: false,
+    })),
+  );
+  const [fontError, setFontError] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    listFonts(controller.signal)
+      .then(setFonts)
+      .catch(() => {
+        if (!controller.signal.aborted)
+          setFontError(
+            "Catalogue indisponible. Les trois polices habituelles restent proposées.",
+          );
+      });
+    return () => controller.abort();
+  }, []);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [sample, setSample] = useState({
@@ -38,7 +64,13 @@ export function ProfileEditor(props: Props) {
     size: String(typography?.font_size ?? 18),
     spacing: Number(typography?.line_spacing ?? 1.5),
     bold: typography?.bold ?? false,
+    uppercase: typography?.uppercase ?? false,
+    letter: typography?.letter_spacing ?? null,
     grayscale: typography?.grayscale ?? false,
+    banner: typography?.black_title_banner ?? false,
+    heading: typography?.heading_font_size ?? null,
+    boxed: typography?.box_source_bold ?? false,
+    simplify: typography?.simplify_instructions ?? false,
   });
   const sampleSize = Math.min(36, Math.max(14, Number(sample.size) || 18));
 
@@ -46,7 +78,7 @@ export function ProfileEditor(props: Props) {
     const element = dialog.current;
     if (!element) return;
     element.showModal();
-    (nameInput.current ?? fontInput.current)?.focus();
+    nameInput.current?.focus();
     return () => element.close();
   }, []);
 
@@ -54,10 +86,19 @@ export function ProfileEditor(props: Props) {
     event.preventDefault();
     if (saving) return;
     const form = new FormData(event.currentTarget);
-    const letterSpacing = form.get("letter_spacing");
-    const headingSize = form.get("heading_font_size");
     const readingAids = form.get("reading_aids");
+    const letterSpacing = form.get("letter_spacing");
+    const pageLayout = form.get("page_layout");
+    const exerciseLimit = form.get("max_exercises_per_page");
+    const headingSize = form.get("heading_font_size");
+    const note = String(form.get("transcriber_note") ?? "").trim();
     const formatting: AdaptationSettings = {
+      ...(note || typography?.transcriber_note
+        ? { transcriber_note: note || null }
+        : {}),
+      ...(readingAids || typography?.reading_aids
+        ? { reading_aids: readingAids ? JSON.parse(String(readingAids)) : null }
+        : {}),
       font: String(form.get("font")),
       font_size: Number(form.get("font_size")),
       line_spacing: Number(form.get("line_spacing")),
@@ -65,21 +106,32 @@ export function ProfileEditor(props: Props) {
       uppercase: form.has("uppercase"),
       letter_spacing: letterSpacing ? Number(letterSpacing) : null,
       grayscale: form.has("grayscale"),
-      ...(readingAids || typography?.reading_aids
-        ? { reading_aids: readingAids ? JSON.parse(String(readingAids)) : null }
-        : {}),
       preserve_script: form.has("preserve_script"),
       box_source_bold: form.has("box_source_bold"),
-      page_layout: (form.get("page_layout") ||
-        null) as AdaptationSettings["page_layout"],
-      max_exercises_per_page:
-        Number(form.get("max_exercises_per_page")) || null,
+      page_layout: pageLayout
+        ? (pageLayout as AdaptationSettings["page_layout"])
+        : null,
+      max_exercises_per_page: exerciseLimit ? Number(exerciseLimit) : null,
       heading_font_size: headingSize ? Number(headingSize) : null,
       black_title_banner: form.has("black_title_banner"),
-      simplify_instructions: form.has("simplify_instructions"),
+      simplify_instructions: inline
+        ? sample.simplify
+        : form.has("simplify_instructions"),
     };
     if (props.mode === "temporary") {
-      props.onApply(formatting);
+      if (!inline) {
+        props.onApply(formatting);
+        return;
+      }
+      setError("");
+      setSaving(true);
+      try {
+        await props.onApply(formatting);
+      } catch (failure) {
+        setError(messageFrom(failure));
+      } finally {
+        setSaving(false);
+      }
       return;
     }
     const settings: ProfileSettings = {
@@ -106,79 +158,142 @@ export function ProfileEditor(props: Props) {
     }
   }
 
-  return (
-    <dialog
-      className="profile-dialog"
-      ref={dialog}
-      aria-labelledby="profile-editor-title"
-      onCancel={(event) => {
-        event.preventDefault();
-        if (!saving) onDismiss();
+  const form = (
+    <form
+      onSubmit={submit}
+      onKeyDown={(event) => {
+        if (
+          inline &&
+          (event.ctrlKey || event.metaKey) &&
+          event.key.toLowerCase() === "s"
+        ) {
+          event.preventDefault();
+          if (!saving) event.currentTarget.requestSubmit();
+        }
       }}
     >
-      <form onSubmit={submit}>
-        <h2 id="profile-editor-title">
-          {temporary
+      {!inline && (
+        <IconButton
+          icon="close"
+          label="Fermer l’éditeur de profil"
+          className="profile-close"
+          disabled={saving}
+          onClick={onDismiss}
+        />
+      )}
+      <h2 id="profile-editor-title">
+        {inline
+          ? "Paramètres de l’adaptation"
+          : temporary
             ? "Ajuster pour ce document"
             : profile
               ? "Modifier le profil"
               : "Créer un profil"}
-        </h2>
-        {temporary && (
-          <p className="field-hint">
-            Ces réglages s’appliquent à cette adaptation. Le profil enregistré
-            est conservé.
-          </p>
+      </h2>
+      {inline && props.profileName && (
+        <p className="field-hint">
+          Profil utilisé · <strong>{props.profileName}</strong>
+        </p>
+      )}
+      {temporary && !inline && (
+        <p className="field-hint">
+          Ces réglages s’appliquent à cette adaptation.
+        </p>
+      )}
+      <nav
+        className="profile-tools-nav"
+        aria-label="Réglages du profil"
+        onClick={(e) => {
+          const link = (e.target as HTMLElement).closest("a");
+          if (link) {
+            e.preventDefault();
+            document.getElementById(link.hash.slice(1))?.scrollIntoView?.({
+              block: "start",
+              behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)")
+                ?.matches
+                ? "instant"
+                : "smooth",
+            });
+          }
+        }}
+      >
+        {!temporary && (
+          <a href="#profile-identity">
+            01 <span>Identité</span>
+          </a>
         )}
-        <fieldset disabled={saving}>
-          {!temporary && (
-            <fieldset className="profile-section">
-              <legend>Identité du profil</legend>
-              <div className="field">
-                <label htmlFor="edit-profile-name">Nom du profil</label>
-                <input
-                  id="edit-profile-name"
-                  name="name"
-                  ref={nameInput}
-                  defaultValue={profile?.name}
-                  required
-                  maxLength={120}
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="edit-profile-author">
-                  Auteur du profil <span className="optional">Facultatif</span>
-                </label>
-                <input
-                  id="edit-profile-author"
-                  name="author"
-                  defaultValue={profile?.author ?? ""}
-                  maxLength={120}
-                />
-              </div>
-            </fieldset>
-          )}
-          <fieldset className="profile-section">
-            <legend>Lisibilité</legend>
-            <div className="profile-typography">
-              <div className="field">
-                <label htmlFor="edit-profile-font">Police</label>
-                <select
-                  id="edit-profile-font"
-                  name="font"
-                  ref={fontInput}
-                  value={sample.font}
-                  onChange={(event) =>
-                    setSample({ ...sample, font: event.target.value })
+        <a href="#profile-readability">
+          02 <span>Lisibilité</span>
+        </a>
+        <a href="#profile-page">Mise en page</a>
+        <a href="#profile-reading-aids">Aides à la lecture</a>
+        <a href="#profile-pedagogy">
+          03 <span>Exercices</span>
+        </a>
+      </nav>
+      <fieldset disabled={saving} className="profile-tools-grid">
+        {!temporary && (
+          <fieldset className="profile-section" id="profile-identity">
+            <legend>Identité du profil</legend>
+            <div className="field">
+              <label htmlFor="edit-profile-name">Nom du profil</label>
+              <input
+                id="edit-profile-name"
+                name="name"
+                ref={nameInput}
+                defaultValue={profile?.name}
+                required
+                maxLength={120}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="edit-profile-author">
+                Auteur du profil <span className="optional">Facultatif</span>
+              </label>
+              <input
+                id="edit-profile-author"
+                name="author"
+                defaultValue={profile?.author ?? ""}
+                maxLength={120}
+              />
+            </div>
+          </fieldset>
+        )}
+        <fieldset className="profile-section" id="profile-readability">
+          <legend>Lisibilité</legend>
+          <div className="profile-typography">
+            <div className="field">
+              <FontPicker
+                value={sample.font}
+                fonts={fonts}
+                onChange={(font) => setSample({ ...sample, font })}
+              />
+              {fontError && <p className="field-hint">{fontError}</p>}
+            </div>
+            <div className="field">
+              <label htmlFor="edit-profile-size">Taille de police (pt)</label>
+              <input
+                type="range"
+                aria-label="Curseur du corps du texte"
+                min={14}
+                max={36}
+                step={1}
+                value={sampleSize}
+                onChange={(e) => setSample({ ...sample, size: e.target.value })}
+              />
+              <div className="size-widget">
+                <button
+                  type="button"
+                  aria-label="Réduire le corps du texte"
+                  onClick={() =>
+                    setSample({
+                      ...sample,
+                      size: String(Math.max(14, sampleSize - 1)),
+                    })
                   }
                 >
-                  <option>Arial</option>
-                  <option>Luciole</option>
-                  <option>Verdana</option>
-                </select>
-              </div>
-              <div className="field">
-                <label htmlFor="edit-profile-size">Taille de police (pt)</label>
+                  A−
+                </button>
                 <input
                   id="edit-profile-size"
                   name="font_size"
@@ -192,223 +307,296 @@ export function ProfileEditor(props: Props) {
                     setSample({ ...sample, size: event.target.value })
                   }
                 />
-              </div>
-              <div className="field">
-                <label htmlFor="edit-profile-spacing">Interligne</label>
-                <select
-                  id="edit-profile-spacing"
-                  name="line_spacing"
-                  value={sample.spacing}
-                  onChange={(event) =>
+                <button
+                  type="button"
+                  aria-label="Augmenter le corps du texte"
+                  onClick={() =>
                     setSample({
                       ...sample,
-                      spacing: Number(event.target.value),
+                      size: String(Math.min(36, sampleSize + 1)),
                     })
                   }
                 >
-                  <option value="1">1</option>
-                  <option value="1.5">1,5</option>
-                  <option value="2">2</option>
-                </select>
+                  A+
+                </button>
               </div>
+            </div>
+            <ChoiceTiles
+              label="Interligne"
+              name="line_spacing"
+              value={String(sample.spacing)}
+              onChange={(value) =>
+                setSample({ ...sample, spacing: Number(value) })
+              }
+              options={[
+                { value: "1", label: "Simple", detail: "1×" },
+                { value: "1.5", label: "Aéré", detail: "1,5×" },
+                { value: "2", label: "Double", detail: "2×" },
+              ]}
+            />
+          </div>
+          <label className="profile-checkbox">
+            <input
+              type="checkbox"
+              name="bold"
+              checked={sample.bold}
+              onChange={(event) =>
+                setSample({ ...sample, bold: event.target.checked })
+              }
+            />
+            Mettre en gras
+          </label>
+          <section className="advanced-typography">
+            <h3>Affiner la présentation</h3>
+            <div className="field">
+              <label htmlFor="edit-profile-heading-size">
+                Taille des titres de leçon (pt)
+              </label>
+              <input
+                id="edit-profile-heading-size"
+                name="heading_font_size"
+                type="number"
+                min={14}
+                max={36}
+                step={1}
+                defaultValue={typography?.heading_font_size ?? ""}
+                onChange={(e) =>
+                  setSample({
+                    ...sample,
+                    heading: e.target.value ? Number(e.target.value) : null,
+                  })
+                }
+                aria-describedby="profile-heading-size-hint"
+              />
+              <p className="field-hint" id="profile-heading-size-hint">
+                S’applique aux titres reconstruits depuis un PDF. Vide, reprend
+                la taille du texte.
+              </p>
             </div>
             <label className="profile-checkbox">
               <input
                 type="checkbox"
-                name="bold"
-                checked={sample.bold}
-                onChange={(event) =>
-                  setSample({ ...sample, bold: event.target.checked })
+                name="black_title_banner"
+                checked={sample.banner}
+                onChange={(e) =>
+                  setSample({ ...sample, banner: e.target.checked })
                 }
               />
-              Mettre en gras
+              Titres de leçon en capitales sur un bandeau noir centré
             </label>
-            <section
-              className="profile-preview"
-              aria-labelledby="profile-preview-label"
-            >
-              <h3 id="profile-preview-label">Aperçu de lisibilité</h3>
-              <p
+            <ChoiceTiles
+              label="Interlettrage"
+              name="letter_spacing"
+              value={sample.letter === null ? "" : String(sample.letter)}
+              onChange={(v) =>
+                setSample({ ...sample, letter: v === "" ? null : Number(v) })
+              }
+              options={[
+                { value: "", label: "Original" },
+                ...[0, 1, 2, 3, 4, 5].map((v) => ({
+                  value: String(v),
+                  label: v + " pt",
+                })),
+              ]}
+            />
+
+            <label className="profile-checkbox">
+              <input
+                type="checkbox"
+                name="uppercase"
+                checked={sample.uppercase}
+                onChange={(e) =>
+                  setSample({ ...sample, uppercase: e.target.checked })
+                }
+              />
+              Afficher en capitales
+            </label>
+            <label className="profile-checkbox">
+              <input
+                type="checkbox"
+                name="grayscale"
+                checked={sample.grayscale}
+                onChange={(e) =>
+                  setSample({ ...sample, grayscale: e.target.checked })
+                }
+              />
+              Texte en nuances de gris
+            </label>
+            <label className="profile-checkbox">
+              <input
+                type="checkbox"
+                name="preserve_script"
+                aria-describedby="profile-script-hint"
+                defaultChecked={typography?.preserve_script ?? false}
+              />
+              Conserver l’écriture script
+            </label>
+            <p className="field-hint" id="profile-script-hint">
+              Pour les polices script reconnues dans le Word d’origine.
+            </p>
+          </section>
+        </fieldset>
+        <ProfilePageSettings initial={typography} />
+        <ProfileReadingAids
+          initial={typography?.reading_aids}
+          grayscale={sample.grayscale}
+        />
+        <fieldset className="profile-section" id="profile-pedagogy">
+          <legend>Repères de l’exercice</legend>
+          <label className="field transcriber-note-field">
+            Note du transcripteur
+            <textarea
+              name="transcriber_note"
+              rows={3}
+              maxLength={3000}
+              defaultValue={typography?.transcriber_note ?? ""}
+            />
+            <small className="field-hint">
+              Elle apparaît en tête du Word et du PDF adaptés.
+            </small>
+          </label>
+          <label className="profile-checkbox">
+            <input
+              type="checkbox"
+              name="box_source_bold"
+              aria-describedby="profile-source-bold-hint"
+              checked={sample.boxed}
+              onChange={(e) =>
+                setSample({ ...sample, boxed: e.target.checked })
+              }
+            />
+            Encadrer les mots en gras d’origine
+          </label>
+          <p className="field-hint" id="profile-source-bold-hint">
+            Dans un DOCX, adapte aussi la consigne qui désigne ces mots.
+          </p>
+          <label className="profile-checkbox">
+            <input
+              type="checkbox"
+              name="simplify_instructions"
+              aria-describedby="profile-simplify-instructions-hint"
+              checked={sample.simplify}
+              disabled={inline}
+              onChange={(e) =>
+                setSample({ ...sample, simplify: e.target.checked })
+              }
+            />
+            Rendre les consignes plus directes
+          </label>
+          <p className="field-hint" id="profile-simplify-instructions-hint">
+            {inline
+              ? "La reformulation des consignes se règle à l’import."
+              : "Pour les PDF, passe à l’impératif quand la consigne le permet."}
+          </p>
+        </fieldset>
+        <section
+          className="profile-preview"
+          aria-labelledby="profile-preview-label"
+        >
+          <h3 id="profile-preview-label">Aperçu de lisibilité</h3>
+          <p className="preview-kicker">LE RENDU DE VOS RÉGLAGES</p>
+          <h4
+            style={{
+              fontFamily: JSON.stringify(sample.font),
+              fontSize: (sample.heading ?? sampleSize) + "pt",
+              background: sample.banner ? "#142c3d" : undefined,
+              textTransform:
+                sample.banner || sample.uppercase ? "uppercase" : undefined,
+              color: sample.banner ? "white" : undefined,
+              padding: sample.banner ? 12 : undefined,
+            }}
+          >
+            Une lecture à votre rythme
+          </h4>
+          <p
+            style={{
+              fontFamily: `"${sample.font}", sans-serif`,
+              fontSize: `${sampleSize}pt`,
+              lineHeight: sample.spacing,
+              fontWeight: sample.bold ? 700 : 400,
+              textTransform: sample.uppercase ? "uppercase" : undefined,
+              letterSpacing: `${sample.letter ?? 0}pt`,
+              color: sample.grayscale ? "#333" : undefined,
+            }}
+          >
+            Lis la consigne puis complète la phrase.
+          </p>
+          <div className="preview-exercise">
+            <span className="preview-kicker">REPÈRES PÉDAGOGIQUES</span>
+            <p>
+              {sample.simplify ? "Observe" : "Tu dois observer"} les mots{" "}
+              {sample.boxed ? "encadrés" : "en gras"}.
+            </p>
+            <p>
+              Le{" "}
+              <span
                 style={{
-                  fontFamily: `"${sample.font}", sans-serif`,
-                  fontSize: `${sampleSize}pt`,
-                  lineHeight: sample.spacing,
-                  fontWeight: sample.bold ? 700 : 400,
+                  border: sample.boxed ? "1.5px solid currentColor" : undefined,
+                  padding: sample.boxed ? "1px 5px" : undefined,
+                  fontWeight: sample.boxed ? 400 : 700,
                 }}
               >
-                Lis la consigne puis complète la phrase.
-              </p>
-              <p className="field-hint">
-                L’aperçu utilise les polices installées sur ce poste.
-              </p>
-            </section>
-            <details className="advanced-typography">
-              <summary>Typographie avancée</summary>
-              <div className="field">
-                <label htmlFor="edit-profile-heading-size">
-                  Taille des titres de leçon (pt)
-                </label>
-                <input
-                  id="edit-profile-heading-size"
-                  name="heading_font_size"
-                  type="number"
-                  min={14}
-                  max={36}
-                  step={1}
-                  defaultValue={typography?.heading_font_size ?? ""}
-                  aria-describedby="profile-heading-size-hint"
-                />
-                <p className="field-hint" id="profile-heading-size-hint">
-                  S’applique aux titres reconstruits depuis un PDF. Vide,
-                  reprend la taille du texte.
-                </p>
-              </div>
-              <label className="profile-checkbox">
-                <input
-                  type="checkbox"
-                  name="black_title_banner"
-                  defaultChecked={typography?.black_title_banner ?? false}
-                />
-                Titres de leçon en capitales sur un bandeau noir centré
-              </label>
-              <div className="field">
-                <label htmlFor="edit-profile-letter-spacing">
-                  Interlettrage
-                </label>
-                <select
-                  id="edit-profile-letter-spacing"
-                  name="letter_spacing"
-                  defaultValue={typography?.letter_spacing ?? ""}
-                >
-                  <option value="">Conserver l’espacement d’origine</option>
-                  <option value="0">0 pt — Espacement standard</option>
-                  {[1, 2, 3, 4, 5].map((points) => (
-                    <option key={points} value={points}>
-                      +{points} pt
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <label className="profile-checkbox">
-                <input
-                  type="checkbox"
-                  name="uppercase"
-                  defaultChecked={typography?.uppercase ?? false}
-                />
-                Afficher en capitales
-              </label>
-              <label className="profile-checkbox">
-                <input
-                  type="checkbox"
-                  name="grayscale"
-                  checked={sample.grayscale}
-                  onChange={(event) =>
-                    setSample({ ...sample, grayscale: event.target.checked })
-                  }
-                />
-                Texte en nuances de gris
-              </label>
-              <label className="profile-checkbox">
-                <input
-                  type="checkbox"
-                  name="preserve_script"
-                  aria-describedby="profile-script-hint"
-                  defaultChecked={typography?.preserve_script ?? false}
-                />
-                Conserver l’écriture script
-              </label>
-              <p className="field-hint" id="profile-script-hint">
-                Pour les polices script reconnues dans le Word d’origine.
-              </p>
-            </details>
-          </fieldset>
-          <ProfileReadingAids
-            initial={typography?.reading_aids}
-            grayscale={sample.grayscale}
-          />
-          <fieldset className="profile-section">
-            <legend>Mise en page et exercices</legend>
-            <div className="field">
-              <label htmlFor="edit-page-layout">Format de sortie</label>
-              <select
-                id="edit-page-layout"
-                name="page_layout"
-                defaultValue={typography?.page_layout ?? ""}
-              >
-                <option value="">Automatique</option>
-                <option value="portrait">A4 portrait</option>
-                <option value="landscape">A4 paysage</option>
-                <option value="double_a5">Double A5</option>
-                <option value="a3_portrait">A3 portrait</option>
-                <option value="a3_landscape">A3 paysage</option>
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="edit-exercise-limit">
-                Exercices repérés par feuille
-              </label>
-              <select
-                id="edit-exercise-limit"
-                name="max_exercises_per_page"
-                defaultValue={typography?.max_exercises_per_page ?? ""}
-              >
-                <option value="">Sans plafond</option>
-                {[2, 3, 4, 5, 6].map((n) => (
-                  <option key={n} value={n}>
-                    {n}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <label className="profile-checkbox">
-              <input
-                type="checkbox"
-                name="box_source_bold"
-                aria-describedby="profile-source-bold-hint"
-                defaultChecked={typography?.box_source_bold ?? false}
-              />
-              Encadrer les mots en gras d’origine
-            </label>
-            <p className="field-hint" id="profile-source-bold-hint">
-              Dans un DOCX, adapte aussi la consigne qui désigne ces mots.
+                chat
+              </span>{" "}
+              dort.
             </p>
-            <label className="profile-checkbox">
-              <input
-                type="checkbox"
-                name="simplify_instructions"
-                aria-describedby="profile-simplify-instructions-hint"
-                defaultChecked={typography?.simplify_instructions ?? false}
-              />
-              Rendre les consignes plus directes
-            </label>
-            <p className="field-hint" id="profile-simplify-instructions-hint">
-              Pour les PDF, passe à l’impératif quand la consigne le permet.
-            </p>
-          </fieldset>
-        </fieldset>
-        {error && (
-          <p className="form-error" role="alert">
-            {error}
+          </div>
+          <p className="field-hint">
+            L’aperçu dépend des polices de votre poste. Le Word utilise la
+            famille choisie sur le serveur.
           </p>
-        )}
-        <div className="form-actions profile-dialog-actions">
-          <button
-            type="button"
-            className="secondary-button"
-            disabled={saving}
-            onClick={onDismiss}
-          >
-            Annuler
-          </button>
-          <button type="submit" className="primary-button" disabled={saving}>
-            {temporary
+        </section>
+      </fieldset>
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="form-actions profile-dialog-actions">
+        <button
+          type="button"
+          className="secondary-button"
+          disabled={saving}
+          onClick={onDismiss}
+        >
+          Annuler
+        </button>
+        <button type="submit" className="primary-button" disabled={saving}>
+          <Icon name={temporary ? "check" : "save"} size={18} />
+          {inline
+            ? saving
+              ? "Régénération…"
+              : "Appliquer et régénérer"
+            : temporary
               ? "Appliquer à ce document"
               : saving
                 ? "Enregistrement…"
                 : "Enregistrer le profil"}
-          </button>
-        </div>
-      </form>
+        </button>
+      </div>
+    </form>
+  );
+  if (inline) {
+    return (
+      <section
+        className="editor-settings"
+        aria-labelledby="profile-editor-title"
+      >
+        <div className="profile-dialog editor-settings-form">{form}</div>
+      </section>
+    );
+  }
+  return (
+    <dialog
+      className="profile-dialog"
+      ref={dialog}
+      aria-labelledby="profile-editor-title"
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!saving) onDismiss();
+      }}
+    >
+      {form}
     </dialog>
   );
 }

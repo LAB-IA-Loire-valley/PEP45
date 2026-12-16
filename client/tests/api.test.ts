@@ -11,7 +11,7 @@ describe("client API", () => {
     await listProfiles();
     await fetchJob("job-1");
     expect(fetch.mock.calls.map((call) => call[0])).toEqual([
-      "/api/profiles",
+      "/api/profiles?limit=20",
       "/api/adaptations/jobs/job-1",
     ]);
   });

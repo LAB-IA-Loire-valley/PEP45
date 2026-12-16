@@ -4,6 +4,7 @@ from pathlib import Path
 from fastapi import FastAPI
 
 from src.adapters.database import build_engine
+from src.adapters.fonts import list_fonts
 from src.adapters.job_files import JobFiles
 from src.adapters.jobs import JobQueue
 from src.adapters.profiles import ProfileRepository
@@ -31,6 +32,10 @@ def create_app(
     app.include_router(profiles_router)
     app.include_router(adaptations_router)
     app.include_router(jobs_router)
+
+    @app.get("/fonts")
+    def fonts():
+        return list_fonts()
 
     @app.get("/health")
     def health() -> dict[str, str]:

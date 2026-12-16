@@ -25,7 +25,7 @@ if MAX_PDF_SOURCE_BYTES < MIB:
 
 def validate_upload(document: UploadFile, source_format: SourceFormat) -> None:
     limit = (
-        MAX_PDF_SOURCE_BYTES if source_format is SourceFormat.PDF else MAX_SOURCE_BYTES
+        MAX_SOURCE_BYTES if source_format is SourceFormat.DOCX else MAX_PDF_SOURCE_BYTES
     )
     document.file.seek(0, SEEK_END)
     if document.file.tell() > limit:

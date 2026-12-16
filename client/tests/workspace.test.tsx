@@ -14,6 +14,9 @@ import { Workspace } from "../src/Workspace";
 vi.mock("../src/api", async (importOriginal) => ({
   ...(await importOriginal<typeof api>()),
   listProfiles: vi.fn(),
+  listFonts: vi.fn(),
+  searchProfiles: vi.fn(),
+  searchJobs: vi.fn(),
   createProfile: vi.fn(),
   updateProfile: vi.fn(),
   createJob: vi.fn(),
@@ -53,8 +56,22 @@ const queued: api.AdaptationJob = {
 beforeEach(() => {
   vi.resetAllMocks();
   sessionStorage.clear();
-  window.history.replaceState(null, "", "/");
+  window.history.replaceState(null, "", "/#adapter");
   vi.mocked(api.listProfiles).mockResolvedValue([profile]);
+  vi.mocked(api.searchProfiles).mockImplementation(async (q) => ({
+    items: (await api.listProfiles()).filter((p) =>
+      (p.name + " " + p.author)
+        .toLocaleLowerCase()
+        .includes(q.toLocaleLowerCase()),
+    ),
+    next_cursor: null,
+  }));
+  vi.mocked(api.searchJobs).mockResolvedValue({ items: [], next_cursor: null });
+  vi.mocked(api.listFonts).mockResolvedValue([
+    { family: "Arial", installed: true },
+    { family: "Luciole", installed: true },
+    { family: "Verdana", installed: true },
+  ]);
 });
 
 Object.assign(HTMLDialogElement.prototype, {
@@ -66,6 +83,34 @@ Object.assign(HTMLDialogElement.prototype, {
   },
 });
 afterEach(cleanup);
+
+it("uses a persistent sidebar for all views and lists shortcuts in settings", async () => {
+  window.history.replaceState(null, "", "/");
+  const user = userEvent.setup();
+  render(<Workspace />);
+  expect(screen.getByRole("heading", { name: "Accueil" })).toBeTruthy();
+  const nav = screen.getByRole("navigation", {
+    name: "Navigation de l’atelier",
+  });
+  expect(nav.closest("aside")).toBeTruthy();
+  expect(
+    within(nav)
+      .getAllByRole("link")
+      .map((link) => link.textContent),
+  ).toEqual(["Accueil", "Adapter", "Profils", "Suivi", "Paramètres"]);
+  await user.keyboard("{Alt>}4{/Alt}");
+  await screen.findByRole("heading", { name: "Raccourcis clavier" });
+  expect(screen.getByText("Alt + 4")).toBeTruthy();
+  expect(
+    within(nav)
+      .getByRole("link", { name: "Paramètres" })
+      .getAttribute("aria-current"),
+  ).toBe("page");
+  await user.click(within(nav).getByRole("link", { name: "Adapter" }));
+  await screen.findByRole("heading", { name: "Adapter un document" });
+  await user.keyboard("{Alt>}{Home}{/Alt}");
+  await screen.findByRole("heading", { name: "Accueil" });
+});
 
 it("identifies the workshop with a link to the official PEP Loiret website", async () => {
   render(<Workspace />);
@@ -254,8 +299,8 @@ it("creates and selects a profile directly from an empty workspace", async () =>
     preserve_script: true,
     box_source_bold: true,
     heading_font_size: 26,
-    page_layout: null,
-    max_exercises_per_page: null,
+    page_layout: "landscape" as const,
+    max_exercises_per_page: 2,
   };
   vi.mocked(api.listProfiles).mockResolvedValue([]);
   vi.mocked(api.createProfile).mockResolvedValue(saved);
@@ -270,18 +315,22 @@ it("creates and selects a profile directly from an empty workspace", async () =>
     profile.name,
   );
   await user.type(screen.getByLabelText(/auteur du profil/i), profile.author);
-  await user.selectOptions(screen.getByLabelText(/^police$/i), profile.font);
+  await user.clear(screen.getByLabelText(/^police$/i));
+  await user.type(screen.getByLabelText(/^police$/i), profile.font);
+  await user.click(screen.getByRole("option", { name: profile.font }));
   const size = within(formatting).getByLabelText(/taille de police/i);
   await user.clear(size);
   await user.type(size, "22");
   await user.click(screen.getByLabelText(/mettre en gras/i));
-  await user.click(screen.getByText("Typographie avancée"));
+  expect(screen.getByText("Affiner la présentation")).toBeTruthy();
   await user.type(screen.getByLabelText(/taille des titres de leçon/i), "26");
-  await user.selectOptions(screen.getByLabelText(/interlettrage/i), "5");
+  await user.click(screen.getByRole("radio", { name: "5 pt" }));
   await user.click(screen.getByLabelText(/afficher en capitales/i));
   await user.click(screen.getByLabelText(/texte en nuances de gris/i));
   await user.click(screen.getByLabelText(/conserver l’écriture script/i));
   await user.click(screen.getByLabelText(/encadrer les mots en gras/i));
+  await user.click(screen.getByRole("radio", { name: /^A4 paysage/ }));
+  await user.click(screen.getByRole("radio", { name: "2" }));
   const sample = screen.getByText("Lis la consigne puis complète la phrase.");
   expect(sample.style.fontFamily).toContain(profile.font);
   expect(sample.style.fontSize).toBe("22pt");
@@ -363,10 +412,17 @@ it("applies temporary settings to the job without saving the profile", async () 
   await user.clear(size);
   await user.type(size, "24");
   await user.click(screen.getByLabelText(/mettre en gras/i));
-  await user.click(screen.getByText("Typographie avancée"));
-  const spacing = screen.getByLabelText(/interlettrage/i) as HTMLSelectElement;
-  expect(spacing.value).toBe("3");
-  await user.selectOptions(spacing, "0");
+  expect(screen.getByText("Affiner la présentation")).toBeTruthy();
+  expect(
+    (
+      screen.getByRole("radio", {
+        name: "3 pt",
+      }) as HTMLInputElement
+    ).checked,
+  ).toBe(true);
+  await user.click(screen.getByRole("radio", { name: "0 pt" }));
+  await user.click(screen.getByRole("radio", { name: /Double A5/ }));
+  await user.click(screen.getByRole("radio", { name: "3" }));
   await user.click(screen.getByLabelText(/afficher en capitales/i));
   await user.click(screen.getByLabelText(/texte en nuances de gris/i));
   await user.click(screen.getByLabelText(/encadrer les mots en gras/i));
@@ -389,6 +445,8 @@ it("applies temporary settings to the job without saving the profile", async () 
         bold: false,
         uppercase: false,
         letter_spacing: 0,
+        page_layout: "double_a5",
+        max_exercises_per_page: 3,
         grayscale: true,
         box_source_bold: true,
       },
@@ -456,6 +514,7 @@ it("reviews a completed PDF next to the source and validates a correction", asyn
     await user.click(screen.getByRole("link", { name: /^suivi$/i }));
     await user.click(await screen.findByRole("button", { name: "Relire" }));
     expect(await screen.findByText("Vérifier la figure.")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Corriger" }));
     const area = screen.getByDisplayValue("Calcule.");
     await user.clear(area);
     await user.type(area, "Observe.");
@@ -466,6 +525,45 @@ it("reviews a completed PDF next to the source and validates a correction", asyn
     expect(JSON.parse(fetcher.mock.calls[1][1].body).edits).toEqual({
       "0": "Observe.",
     });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("loads a different document when its editor address changes", async () => {
+  window.history.replaceState(null, "", "#editeur/first");
+  vi.mocked(api.fetchJob).mockImplementation(async (id) => ({
+    ...queued,
+    id,
+    status: "succeeded",
+    review_available: true,
+  }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({
+            revision: "1",
+            pages: [2],
+            validated: [],
+            number: 2,
+            alerts: [],
+            blocks: [],
+            preview: 0,
+          }),
+        ),
+    ),
+  );
+  try {
+    render(<Workspace />);
+    await waitFor(() =>
+      expect(api.fetchJob).toHaveBeenCalledWith("first", expect.anything()),
+    );
+    window.location.hash = "editeur/second";
+    await waitFor(() =>
+      expect(api.fetchJob).toHaveBeenCalledWith("second", expect.anything()),
+    );
   } finally {
     vi.unstubAllGlobals();
   }

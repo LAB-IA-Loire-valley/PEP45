@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from src.adapters.profiles import ProfileRepository
@@ -27,8 +27,10 @@ def require_profile(repository: ProfileRepository, profile_id: UUID) -> Profile:
 
 
 @router.get("")
-def list_profiles(repository: Repository) -> list[Profile]:
-    return repository.list()
+def list_profiles(
+    repository: Repository, limit: Annotated[int | None, Query(ge=1, le=50)] = None
+) -> list[Profile]:
+    return repository.list(limit)
 
 
 @router.post("", status_code=201)
@@ -38,6 +40,19 @@ def create_profile(
     profile = repository.create(settings)
     response.headers["Location"] = f"/profiles/{profile.id}"
     return profile
+
+
+@router.get("/search")
+def search_profiles(
+    repository: Repository,
+    q: Annotated[str, Query(max_length=120)] = "",
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+    cursor: Annotated[str | None, Query(max_length=1000)] = None,
+):
+    try:
+        return repository.search(q.strip(), limit, cursor)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 class ReadingPreviewRequest(BaseModel):

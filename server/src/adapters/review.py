@@ -5,6 +5,7 @@ import logging
 import re
 import shutil
 import subprocess
+from contextlib import contextmanager
 from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
@@ -17,11 +18,14 @@ from pypdf import PdfReader
 from pypdfium2 import PdfDocument
 
 from src.adapters.job_files import JobFiles
+from src.adapters.pdf_line_marking import mark_rendered_lines
 from src.adapters.pdf_reading_arcs import draw_reading_arcs
 from src.adapters.reading_aids import unresolved_words
-from src.adapters.word import WordFormatter
+from src.adapters.word import InvalidDocument, WordFormatter
 from src.adapters.word_arcs import document_for_arc_render
 from src.domain.ocr import OcrPage, OcrParagraph, OcrWord, SourceFigure
+from src.domain.profiles import Profile
+from src.domain.reading import LineMarking
 
 logger = logging.getLogger(__name__)
 PAGE = TypeAdapter(OcrPage)
@@ -41,7 +45,15 @@ def split_exercise(text, rendered):
     )
 
 
-def render_document(path: Path, font: str, *, arcs: bool = False):
+def render_document(
+    path: Path,
+    font: str,
+    *,
+    arcs: bool = False,
+    lines: LineMarking | None = None,
+    double_a5: bool = False,
+    grayscale: bool = False,
+):
     converter = shutil.which("libreoffice")
     if not converter:
         return [], "Aperçu indisponible. Vérifier la pagination dans Word."
@@ -76,6 +88,17 @@ def render_document(path: Path, font: str, *, arcs: bool = False):
                 rendered = illustrated
                 if positioned != len(markers):
                     warning = "Certains arcs sont à vérifier dans le PDF."
+            if lines:
+                marked = work / "lignes-reperees.pdf"
+                with PDF_LOCK:
+                    mark_rendered_lines(
+                        rendered,
+                        marked,
+                        lines,
+                        double_a5=double_a5,
+                        grayscale=grayscale,
+                    )
+                rendered = marked
             with PdfReader(rendered) as pdf:
                 pages = [p.extract_text() for p in pdf.pages]
             JobFiles._write(path.with_suffix(".pdf"), rendered.read_bytes())
@@ -94,13 +117,13 @@ def render_document(path: Path, font: str, *, arcs: bool = False):
         return [], "Rendu indisponible. Vérifier la pagination dans Word."
 
 
-def image_of(path: Path, number: int) -> bytes:
+def image_of(path: Path, number: int, *, size: int = 1500) -> bytes:
     with PDF_LOCK, PdfDocument(path) as pdf:
         if not 1 <= number <= len(pdf):
             raise IndexError("Page indisponible")
         page = pdf[number - 1]
         try:
-            bitmap = page.render(scale=1500 / max(page.get_size()))
+            bitmap = page.render(scale=size / max(page.get_size()))
             try:
                 output = BytesIO()
                 bitmap.to_pil().save(output, "PNG")
@@ -146,7 +169,27 @@ class Review:
             return replace(page, lines=tuple(p.words for p in blocks))
         return replace(page, paragraphs=tuple(blocks))
 
-    def view(self, state, number):
+    @contextmanager
+    def lock(self):
+        import fcntl
+
+        self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with (self.root / "lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            yield
+
+    def profile(self, state, profile: Profile) -> Profile:
+        return Profile.model_validate(
+            {
+                **profile.model_dump(),
+                **state.get("settings", {}),
+                "transcriber_note": state.get(
+                    "transcriber_note", profile.transcriber_note
+                ),
+            }
+        )
+
+    def view(self, state, number, profile: Profile | None = None):
         page = self.read_page(state, number)
         blocks = page.paragraphs or tuple(OcrParagraph(row) for row in page.lines)
         entries = []
@@ -163,6 +206,23 @@ class Review:
                 entries.append({"index": i, "role": block.kind})
             else:
                 entries.append({"index": i, "role": "table"})
+        mapped = state["mapping"]
+        alerts = state["alerts"]
+        labels = state.get("labels", {})
+        summaries = [
+            {
+                "number": n,
+                "label": labels.get(str(n)),
+                "needs_review": bool(alerts.get(str(n))),
+                "output_pages": mapped.get(str(n), []),
+            }
+            for n in state["pages"]
+        ]
+        values = (
+            self.profile(state, profile).model_dump(exclude={"id", "author", "name"})
+            if profile
+            else None
+        )
         return {
             key: state[key] for key in ("revision", "pages", "validated", "warning")
         } | {
@@ -171,7 +231,12 @@ class Review:
             "blocks": entries,
             "alerts": state["alerts"].get(str(number), []),
             "preview": state["preview"],
-            "output_pages": state["mapping"].get(str(number), []),
+            "transcriber_note": state.get("transcriber_note"),
+            "final_pdf_available": self.final_pdf(state) is not None,
+            "output_pages": mapped.get(str(number), []),
+            "page_index": summaries,
+            "settings": values,
+            "profile_name": profile.name if profile else None,
         }
 
     def publish(self, state):
@@ -183,13 +248,30 @@ class Review:
             return self.original
         return self.root / state["file"]
 
+    def final_pdf(self, state):
+        if not state:
+            return None
+        if "final_file" in state:
+            path = self.result({"file": state["final_file"]}).with_suffix(".pdf")
+        elif state["pages"] and set(state["validated"]) == set(state["pages"]):
+            path = self.result(state).with_suffix(".pdf")
+        else:
+            return None
+        return path if path.is_file() else None
+
     def inspect(self, state, profile):
+        aids = profile.reading_aids
         rendered, warning = render_document(
             self.result(state),
             profile.font,
-            arcs=bool(profile.reading_aids and profile.reading_aids.arcs),
+            arcs=bool(aids and aids.arcs),
+            lines=aids.lines if aids else None,
+            double_a5=profile.page_layout == "double_a5",
+            grayscale=profile.grayscale,
         )
-        state.update(warning=warning, preview=len(rendered), alerts={}, mapping={})
+        state.update(
+            warning=warning, preview=len(rendered), alerts={}, mapping={}, labels={}
+        )
         for n in state["pages"]:
             page = self.read_page(state, n)
             issues = list(page.alerts)
@@ -203,7 +285,6 @@ class Review:
                 for w in b.words
             ):
                 issues.append("Relire les mots surlignés.")
-            aids = profile.reading_aids
             if aids:
                 sample = " ".join(
                     w.text
@@ -223,6 +304,8 @@ class Review:
                         "Aides à la lecture · comparer le codage couleur avec le PDF d’origine."
                     )
             label = page.source_label or n
+            if page.source_label:
+                state["labels"][str(n)] = page.source_label
             matches = [
                 i + 1
                 for i, t in enumerate(rendered)
@@ -263,23 +346,57 @@ class Review:
                 state["alerts"][str(n)] = list(dict.fromkeys(issues))
 
     def start(self, pages, profile):
-        state = dict(pages=pages, changes={}, validated=[], file=None)
+        state = dict(
+            pages=pages,
+            changes={},
+            validated=[],
+            file=None,
+            transcriber_note=profile.transcriber_note,
+        )
         self.inspect(state, profile)
         self.publish(state)
         return tuple(map(int, state["alerts"]))
 
-    def update(self, state, number, edits, validate, profile):
-        if edits:
-            state["changes"].setdefault(str(number), {}).update(edits)
+    def update(
+        self,
+        state,
+        number,
+        edits,
+        validate,
+        profile,
+        *,
+        note_changed=False,
+        settings_changed=False,
+    ):
+        if "final_file" not in state and self.final_pdf(state):
+            state["final_file"] = state["file"]
+        if edits or note_changed or settings_changed:
+            if edits:
+                state["changes"].setdefault(str(number), {}).update(edits)
             state["file"] = uuid4().hex + ".docx"
             pages = (self.read_page(state, n) for n in state["pages"])
-            output = WordFormatter().format_text_pages(pages, profile)
-            JobFiles._write(self.result(state), output)
-            self.inspect(state, profile)
-        validated = set(state["validated"])
+            effective = self.profile(state, profile)
+            output = WordFormatter().format_text_pages(pages, effective)
+            path = self.result(state)
+            JobFiles._write(path, output)
+            self.inspect(state, effective)
+            if settings_changed and not state["preview"]:
+                path.unlink(missing_ok=True)
+                path.with_suffix(".pdf").unlink(missing_ok=True)
+                raise InvalidDocument(
+                    "Le rendu des nouveaux réglages a échoué. Les réglages précédents sont disponibles dans l’éditeur."
+                )
+        validated = (
+            set() if note_changed or settings_changed else set(state["validated"])
+        )
         if validate:
             validated.add(number)
         else:
             validated.discard(number)
         state["validated"] = sorted(validated)
+        if (
+            validated == set(state["pages"])
+            and self.result(state).with_suffix(".pdf").is_file()
+        ):
+            state["final_file"] = state["file"]
         self.publish(state)

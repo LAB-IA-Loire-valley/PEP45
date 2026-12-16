@@ -434,7 +434,7 @@ def test_pdf_import_and_preview_can_exceed_the_docx_upload_limit(
 def test_uncertain_ocr_words_are_highlighted_in_the_word_export(
     job_app, profile_settings, monkeypatch
 ):
-    def recognize(_source, number):
+    def recognize(_source, number, **_options):
         return OcrPage(number, ((OcrWord("Texte", False), OcrWord("incertain", True)),))
 
     monkeypatch.setattr("src.adapters.ocr.recognize_pdf_page", recognize)
@@ -460,7 +460,7 @@ def test_uncertain_ocr_words_are_highlighted_in_the_word_export(
 def test_one_pdf_job_accepts_and_exports_the_explicit_range_of_400_pages(
     job_app, profile_settings, monkeypatch
 ):
-    def recognize(_pdf, number):
+    def recognize(_pdf, number, **_options):
         return OcrPage(number, ((OcrWord(f"Repère {number}", False),),))
 
     monkeypatch.setattr("src.adapters.ocr.recognize_pdf_page", recognize)
@@ -708,13 +708,23 @@ def test_text_only_columns_trigger_layout_without_simplifying(
         assert calls == [1]
 
 
-def test_docx_with_arcs_exposes_the_paged_pdf_download(
-    job_app, profile_settings, monkeypatch
+@pytest.mark.parametrize(
+    "reading_aids",
+    [
+        {"arcs": True},
+        {"lines": {"mode": "highlight", "palette": ["FFEE66"], "cadence": 2}},
+    ],
+)
+def test_docx_with_paginated_reading_aids_exposes_pdf_download(
+    job_app, profile_settings, monkeypatch, reading_aids
 ):
     from pypdf import PdfWriter
 
-    def render(path, font, *, arcs):
-        assert arcs and font == profile_settings["font"]
+    def render(path, font, *, arcs, lines, double_a5, grayscale):
+        assert arcs == reading_aids.get("arcs", False)
+        assert font == profile_settings["font"]
+        assert (lines.model_dump() if lines else None) == reading_aids.get("lines")
+        assert double_a5 and not grayscale
         writer = PdfWriter()
         writer.add_blank_page(842, 595)
         writer.write(path.with_suffix(".pdf"))
@@ -723,7 +733,12 @@ def test_docx_with_arcs_exposes_the_paged_pdf_download(
     monkeypatch.setattr("src.worker.main.render_document", render)
     with TestClient(job_app) as client:
         profile = client.post(
-            "/profiles", json={**profile_settings, "reading_aids": {"arcs": True}}
+            "/profiles",
+            json={
+                **profile_settings,
+                "page_layout": "double_a5",
+                "reading_aids": reading_aids,
+            },
         ).json()
         response = client.post(
             "/adaptations/jobs",
@@ -740,3 +755,204 @@ def test_docx_with_arcs_exposes_the_paged_pdf_download(
         assert pdf.headers["content-type"] == "application/pdf"
         assert pdf.content.startswith(b"%PDF-")
         assert client.get(job["result_url"]).content.startswith(b"PK")
+
+
+def test_approved_pdf_keeps_the_validated_version_during_new_revisions(
+    job_app, profile_settings, monkeypatch
+):
+    from pypdf import PdfReader
+
+    def render(path, font, **_settings):
+        doc = Document(path)
+        content = " ".join(p.text for p in doc.paragraphs)
+        stream = f"BT /F1 14 Tf 50 350 Td ({content}) Tj ET".encode("cp1252")
+        path.with_suffix(".pdf").write_bytes(build_pdf(stream))
+        return [content], ""
+
+    monkeypatch.setattr("src.adapters.review.render_document", render)
+    with TestClient(job_app) as client:
+        profile = client.post(
+            "/profiles",
+            json={**profile_settings, "transcriber_note": "Note du profil."},
+        ).json()
+        source = build_pdf(b"BT /F1 14 Tf 50 350 Td (Alpha) Tj ET")
+        response = client.post(
+            "/adaptations/jobs",
+            data={"profile_id": profile["id"]},
+            files={"document": ("alpha.pdf", source)},
+        )
+        url = response.headers["Location"]
+        assert process_next_job(job_app.state.jobs, job_app.state.job_files)
+        final = url + "/result?format=pdf&final=true"
+        assert client.get(final).status_code == 409
+        before = client.get(url + "/review/1").json()
+        assert before["transcriber_note"] == "Note du profil."
+        reviewed = client.put(
+            url + "/review/1",
+            json={
+                "revision": before["revision"],
+                "validate": True,
+                "edits": {},
+                "transcriber_note": "Note validee.",
+            },
+        )
+        assert reviewed.status_code == 200
+        assert client.get(url).json()["final_pdf_available"]
+        sealed = client.get(final)
+        assert sealed.status_code == 200
+        assert (
+            "Note validee."
+            in PdfReader(BytesIO(sealed.content)).pages[0].extract_text()
+        )
+        newer = client.put(
+            url + "/review/1",
+            json={
+                "revision": reviewed.json()["revision"],
+                "validate": False,
+                "edits": {"0": "Beta"},
+                "transcriber_note": None,
+            },
+        )
+        assert newer.status_code == 200
+        assert client.get(final).content == sealed.content
+        draft = client.get(url + "/result?format=pdf")
+        assert "Beta" in PdfReader(BytesIO(draft.content)).pages[0].extract_text()
+        assert (
+            "Note validee."
+            not in PdfReader(BytesIO(draft.content)).pages[0].extract_text()
+        )
+
+
+def test_dtbook_job_can_export_its_approved_pdf_with_a_personal_note(
+    job_app, profile_settings, monkeypatch
+):
+    def render(path, font, **_settings):
+        doc = Document(path)
+        content = " ".join(p.text for p in doc.paragraphs)
+        assert "Une note pour ce livre." in content
+        path.with_suffix(".pdf").write_bytes(
+            build_pdf(b"BT /F1 14 Tf 50 350 Td (Titre) Tj ET")
+        )
+        return [content], ""
+
+    monkeypatch.setattr("src.worker.main.render_document", render)
+    with TestClient(job_app) as client:
+        profile = client.post(
+            "/profiles",
+            json={**profile_settings, "transcriber_note": "Note du profil."},
+        ).json()
+        xml = b'<dtbook version="2005-3" xmlns="http://www.daisy.org/z3986/2005/dtbook/"><book><bodymatter><level1><h1>Titre</h1><p>Texte source.</p></level1></bodymatter></book></dtbook>'
+        upload = client.post(
+            "/adaptations/jobs",
+            data={
+                "profile_id": profile["id"],
+                "profile_overrides": json.dumps(
+                    {"transcriber_note": "Une note pour ce livre."}
+                ),
+            },
+            files={"document": ("livre.xml", xml)},
+        )
+        assert upload.status_code == 202, upload.text
+        url = upload.headers["Location"]
+        assert process_next_job(job_app.state.jobs, job_app.state.job_files)
+        job = client.get(url).json()
+        assert (
+            job["source_format"] == "xml"
+            and job["status"] == "succeeded"
+            and job["pdf_available"]
+        )
+        assert not job["final_pdf_available"]
+        assert client.get(url + "/result?format=pdf&final=true").status_code == 409
+        approved = client.post(url + "/validate-pdf")
+        assert approved.status_code == 200, approved.text
+        assert approved.json()["final_pdf_available"]
+        pdf = client.get(url + "/result?format=pdf&final=true")
+        assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
+
+
+def test_review_settings_keep_edits_and_last_final_pdf(
+    job_app, profile_settings, monkeypatch
+):
+    def render(path, font, **_settings):
+        doc = Document(path)
+        content = " ".join(p.text for p in doc.paragraphs)
+        path.with_suffix(".pdf").write_bytes(
+            build_pdf(f"BT /F1 14 Tf 50 350 Td ({content}) Tj ET".encode())
+        )
+        return [content], ""
+
+    monkeypatch.setattr("src.adapters.review.render_document", render)
+    with TestClient(job_app) as client:
+        profile = client.post("/profiles", json=profile_settings).json()
+        pdf = build_pdf(b"BT /F1 14 Tf 50 350 Td (Alpha) Tj ET")
+        upload = client.post(
+            "/adaptations/jobs",
+            data={"profile_id": profile["id"]},
+            files={"document": ("alpha.pdf", pdf)},
+        )
+        url = upload.headers["Location"]
+        assert process_next_job(job_app.state.jobs, job_app.state.job_files)
+        first = client.get(url + "/review/1").json()
+        assert first["settings"]["font_size"] == profile_settings["font_size"]
+        approved = client.put(
+            url + "/review/1",
+            json={
+                "revision": first["revision"],
+                "validate": True,
+                "edits": {"0": "Beta"},
+            },
+        ).json()
+        final = url + "/result?format=pdf&final=true"
+        sealed = client.get(final).content
+        changed = client.put(
+            url + "/review/1",
+            json={
+                "revision": approved["revision"],
+                "validate": False,
+                "edits": {},
+                "settings": {"font_size": 30, "transcriber_note": "Une note."},
+            },
+        )
+        assert changed.status_code == 200, changed.text
+        view = changed.json()
+        assert (
+            view["settings"]["font_size"] == 30
+            and view["transcriber_note"] == "Une note."
+        )
+        assert view["validated"] == [] and view["blocks"][0]["text"] == "Beta"
+        result = Document(BytesIO(client.get(url + "/result").content))
+        assert result.paragraphs[-1].runs[0].font.size.pt == 30
+        assert client.get(final).content == sealed
+        assert (
+            client.get("/profiles/" + profile["id"]).json()["font_size"]
+            == profile_settings["font_size"]
+        )
+        assert (
+            client.put(
+                url + "/review/1",
+                json={
+                    "revision": approved["revision"],
+                    "validate": False,
+                    "edits": {},
+                    "settings": {"font_size": 26},
+                },
+            ).status_code
+            == 409
+        )
+        monkeypatch.setattr(
+            "src.adapters.review.render_document", lambda *_args, **_kwargs: ([], "")
+        )
+        before_failure = client.get(url + "/result").content
+        failed = client.put(
+            url + "/review/1",
+            json={
+                "revision": view["revision"],
+                "validate": False,
+                "edits": {},
+                "settings": {"font_size": 26},
+            },
+        )
+        assert failed.status_code == 422
+        assert client.get(url + "/review/1").json()["revision"] == view["revision"]
+        assert client.get(url + "/result").content == before_failure
+        assert client.get(final).content == sealed

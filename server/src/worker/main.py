@@ -9,6 +9,7 @@ from time import monotonic, sleep, time
 from sqlalchemy.exc import OperationalError
 
 from src.adapters.database import build_engine
+from src.adapters.dtbook import read_dtbook
 from src.adapters.job_files import JobFiles
 from src.adapters.jobs import JobQueue
 from src.adapters.ocr import open_pdf_ocr
@@ -75,6 +76,20 @@ def process_next_job(
     if claim is None:
         return False
 
+    def progress(stage, page=None):
+        files.write_progress(claim.id, claim.claim_id, stage, page)
+
+    def traced(reader, stage):
+        if reader is None:
+            return None
+
+        def run(image, page, *args):
+            progress(stage, page.number if isinstance(page, OcrPage) else page)
+            return reader(image, page, *args)
+
+        return run
+
+    progress("extraction")
     review = Review(files.result_path(claim.id, claim.claim_id))
     processed = []
     review_pages: list[int] = []
@@ -87,12 +102,15 @@ def process_next_job(
             number = (
                 claim.selected_pages[ordinal - 1] if claim.selected_pages else ordinal
             )
-            if claim.profile.max_exercises_per_page is not None and not isinstance(
-                page, OcrPage
+            if not isinstance(page, OcrPage) and (
+                claim.profile.max_exercises_per_page is not None
+                or claim.profile.page_layout == "double_a5"
             ):
                 page = OcrPage(number, tuple((OcrWord(line, False),) for line in page))
             if isinstance(page, OcrPage):
                 if simplify:
+                    if adapt_pdf_text is not None and review_pdf_layout is not None:
+                        progress("language", page.number)
                     page = (
                         adapt_pdf_text(page)
                         if adapt_pdf_text is not None and review_pdf_layout is not None
@@ -100,6 +118,7 @@ def process_next_job(
                     )
                 if page.needs_layout_review:
                     review_pages.append(page.number)
+            progress("composition", number)
             processed.append(number)
             review.store_page(number, page)
             yield page
@@ -109,33 +128,54 @@ def process_next_job(
             source = files.source_path(claim.id, claim.source_format)
             formatter = WordFormatter()
             if claim.source_format is SourceFormat.PDF:
+
+                def report_page(number):
+                    progress("extraction", number)
+                    return recognize(number)
+
                 with (
                     source.open("rb") as stream,
                     open_pdf_ocr(
                         source,
-                        review_page=review_pdf_page,
-                        review_layout=review_pdf_layout,
-                        read_surya=read_surya,
+                        review_page=traced(review_pdf_page, "vision"),
+                        review_layout=traced(review_pdf_layout, "vision"),
+                        read_surya=traced(read_surya, "ocr"),
                         positioned=simplify,
+                        report_stage=progress,
                     ) as recognize,
                 ):
                     pages = iter_pdf_pages(
                         stream,
                         selected_pages=claim.selected_pages,
-                        recognize=recognize,
+                        recognize=report_page,
                         positioned=simplify,
                         detect_columns=read_surya is not None,
                     )
                     output = formatter.format_text_pages(
                         track_pages(pages), claim.profile
                     )
+            elif claim.source_format is SourceFormat.XML:
+                output = formatter.format_document(
+                    read_dtbook(source.read_bytes()), claim.profile
+                )
             else:
                 output = formatter.format(source.read_bytes(), claim.profile)
+            progress("composition")
             files.write_result(claim.id, claim.claim_id, output)
             if processed:
+                progress("preview")
                 review_pages = list(review.start(processed, claim.profile))
-            elif claim.profile.reading_aids and claim.profile.reading_aids.arcs:
-                render_document(review.original, claim.profile.font, arcs=True)
+            else:
+                aids = claim.profile.reading_aids
+                progress("preview")
+                render_document(
+                    review.original,
+                    claim.profile.font,
+                    arcs=bool(aids and aids.arcs),
+                    lines=aids.lines if aids else None,
+                    double_a5=claim.profile.page_layout == "double_a5",
+                    grayscale=claim.profile.grayscale,
+                )
         except (InvalidDocument, DocumentTooLarge, OcrError) as error:
             queue.finish(claim, error=str(error))
         except Exception as error:
