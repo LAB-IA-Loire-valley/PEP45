@@ -1,3 +1,6 @@
+export type PageLayout =
+  "portrait" | "landscape" | "double_a5" | "a3_portrait" | "a3_landscape";
+
 export interface ReadingPhoneme {
   sound: string;
   color: string | null;
@@ -22,12 +25,10 @@ export interface ReadingAids {
   phonemes: ReadingPhoneme[];
 }
 
-export type PageLayout =
-  "portrait" | "landscape" | "double_a5" | "a3_portrait" | "a3_landscape";
-
 export interface AdaptationSettings {
-  page_layout?: PageLayout | null;
   reading_aids?: ReadingAids | null;
+  transcriber_note?: string | null;
+  page_layout?: PageLayout | null;
   max_exercises_per_page?: number | null;
   font: string;
   font_size: number;
@@ -54,16 +55,30 @@ export type ProfileOverrides = Partial<AdaptationSettings>;
 
 export type JobStatus = "queued" | "running" | "succeeded" | "failed";
 
+export interface FontFamily {
+  family: string;
+  installed: boolean;
+}
+export interface JobProgress {
+  stage: string;
+  page: number | null;
+}
+export function listFonts(signal?: AbortSignal): Promise<FontFamily[]> {
+  return request("/fonts", { signal });
+}
+
 export interface AdaptationJob {
+  progress?: JobProgress | null;
   id: string;
   status: JobStatus;
-  source_format: "pdf" | "docx";
+  source_format: "pdf" | "docx" | "xml";
   selected_pages: number[] | null;
   isbn_ean: string | null;
   attempts: number;
   error: string | null;
   result_url: string | null;
   pdf_available?: boolean;
+  final_pdf_available?: boolean;
   review_pages?: number[];
   review_available?: boolean;
   validated?: boolean;
@@ -105,13 +120,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       throw new Error("Le serveur PEP45 est indisponible.");
     throw new Error("La demande n’a pas pu être traitée.");
   }
+  if (response.status === 204) return undefined as T;
   if (body === null)
     throw new Error("Le serveur a renvoyé une réponse illisible.");
   return body as T;
 }
 
 export function listProfiles(signal?: AbortSignal): Promise<Profile[]> {
-  return request("/profiles", { signal });
+  return request("/profiles?limit=20", { signal });
 }
 
 export function createProfile(settings: ProfileSettings): Promise<Profile> {
@@ -166,10 +182,25 @@ export function previewPdf(
 
 export function getResultUrl(
   id: string,
-  format: "docx" | "pdf" = "docx",
+  format: "docx" | "pdf" | "final-pdf" = "docx",
 ): string {
   const url = `/api/adaptations/jobs/${encodeURIComponent(id)}/result`;
+  if (format === "final-pdf") return `${url}?format=pdf&final=true`;
   return format === "pdf" ? `${url}?format=pdf` : url;
+}
+
+export function validatePdf(id: string) {
+  return request<AdaptationJob>(
+    `/adaptations/jobs/${encodeURIComponent(id)}/validate-pdf`,
+    { method: "POST" },
+  );
+}
+
+export interface ReviewPageSummary {
+  number: number;
+  label: string | null;
+  needs_review: boolean;
+  output_pages: number[];
 }
 
 export interface ReviewPage {
@@ -183,6 +214,11 @@ export interface ReviewPage {
   preview: number;
   warning: string;
   output_pages: number[];
+  page_index?: ReviewPageSummary[];
+  settings?: AdaptationSettings | null;
+  profile_name?: string | null;
+  transcriber_note?: string | null;
+  final_pdf_available?: boolean;
 }
 
 export function reviewPath(id: string, number: number) {
@@ -198,11 +234,76 @@ export function saveReview(
   page: ReviewPage,
   edits: Record<number, string>,
   validate: boolean,
+  note?: string | null,
 ) {
   return request<ReviewPage>(reviewPath(id, page.number), {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ revision: page.revision, edits, validate }),
+    body: JSON.stringify({
+      revision: page.revision,
+      edits,
+      validate,
+      transcriber_note: note,
+    }),
+  });
+}
+
+export function applyReviewSettings(
+  id: string,
+  page: ReviewPage,
+  settings: AdaptationSettings,
+) {
+  return request<ReviewPage>(reviewPath(id, page.number), {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      revision: page.revision,
+      edits: {},
+      validate: false,
+      settings,
+    }),
+  });
+}
+
+export interface PageResult<T> {
+  items: T[];
+  next_cursor: string | null;
+}
+export interface SavedAdaptation {
+  id: string;
+  document_name: string;
+  profile_name: string | null;
+  created_at: number;
+  job: AdaptationJob;
+}
+function searchPath(path: string, q: string, cursor: string | null) {
+  const params = new URLSearchParams({ q, limit: "20" });
+  if (cursor) params.set("cursor", cursor);
+  return path + "?" + params;
+}
+export function searchProfiles(
+  q: string,
+  cursor: string | null,
+  signal: AbortSignal,
+) {
+  return request<PageResult<Profile>>(
+    searchPath("/profiles/search", q, cursor),
+    { signal },
+  );
+}
+export function searchJobs(
+  q: string,
+  cursor: string | null,
+  signal: AbortSignal,
+) {
+  return request<PageResult<SavedAdaptation>>(
+    searchPath("/adaptations/jobs", q, cursor),
+    { signal },
+  );
+}
+export function deleteProfile(id: string) {
+  return request<void>("/profiles/" + encodeURIComponent(id), {
+    method: "DELETE",
   });
 }
 
