@@ -75,6 +75,20 @@ def process_next_job(
     if claim is None:
         return False
 
+    def progress(stage, page=None):
+        files.write_progress(claim.id, claim.claim_id, stage, page)
+
+    def traced(reader, stage):
+        if reader is None:
+            return None
+
+        def run(image, page, *args):
+            progress(stage, page.number if isinstance(page, OcrPage) else page)
+            return reader(image, page, *args)
+
+        return run
+
+    progress("extraction")
     review = Review(files.result_path(claim.id, claim.claim_id))
     processed = []
     review_pages: list[int] = []
@@ -93,6 +107,8 @@ def process_next_job(
                 page = OcrPage(number, tuple((OcrWord(line, False),) for line in page))
             if isinstance(page, OcrPage):
                 if simplify:
+                    if adapt_pdf_text is not None and review_pdf_layout is not None:
+                        progress("language", page.number)
                     page = (
                         adapt_pdf_text(page)
                         if adapt_pdf_text is not None and review_pdf_layout is not None
@@ -100,6 +116,7 @@ def process_next_job(
                     )
                 if page.needs_layout_review:
                     review_pages.append(page.number)
+            progress("composition", number)
             processed.append(number)
             review.store_page(number, page)
             yield page
@@ -109,20 +126,26 @@ def process_next_job(
             source = files.source_path(claim.id, claim.source_format)
             formatter = WordFormatter()
             if claim.source_format is SourceFormat.PDF:
+
+                def report_page(number):
+                    progress("extraction", number)
+                    return recognize(number)
+
                 with (
                     source.open("rb") as stream,
                     open_pdf_ocr(
                         source,
-                        review_page=review_pdf_page,
-                        review_layout=review_pdf_layout,
-                        read_surya=read_surya,
+                        review_page=traced(review_pdf_page, "vision"),
+                        review_layout=traced(review_pdf_layout, "vision"),
+                        read_surya=traced(read_surya, "ocr"),
                         positioned=simplify,
+                        report_stage=progress,
                     ) as recognize,
                 ):
                     pages = iter_pdf_pages(
                         stream,
                         selected_pages=claim.selected_pages,
-                        recognize=recognize,
+                        recognize=report_page,
                         positioned=simplify,
                         detect_columns=read_surya is not None,
                     )
@@ -131,8 +154,10 @@ def process_next_job(
                     )
             else:
                 output = formatter.format(source.read_bytes(), claim.profile)
+            progress("composition")
             files.write_result(claim.id, claim.claim_id, output)
             if processed:
+                progress("preview")
                 review_pages = list(review.start(processed, claim.profile))
             else:
                 aids = claim.profile.reading_aids

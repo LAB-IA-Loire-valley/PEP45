@@ -47,3 +47,22 @@ def test_migration_preserves_existing_docx_jobs(tmp_path, profile_settings):
     assert job.profile == profile
     assert ProfileRepository(engine).get(profile.id) == profile
     engine.dispose()
+
+
+def test_upgrade_from_reading_aids_includes_custom_fonts(tmp_path):
+    config = Config("alembic.ini")
+    url = f"sqlite:///{tmp_path / 'reading.sqlite3'}"
+    config.attributes["database_url"] = url
+    command.upgrade(config, "0018_profile_reading_aids")
+    command.upgrade(config, "head")
+
+    from sqlalchemy import inspect
+
+    engine = build_engine(url)
+    try:
+        columns = {
+            column["name"]: column for column in inspect(engine).get_columns("profiles")
+        }
+        assert columns["font"]["type"].length == 120
+    finally:
+        engine.dispose()

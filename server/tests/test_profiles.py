@@ -45,7 +45,7 @@ def test_profile_can_be_created_listed_updated_and_deleted(client, profile_setti
         ("name", "   "),
         ("author", "   "),
         ("author", "a" * 121),
-        ("font", "inconnue"),
+        ("font", ""),
         ("font_size", 37),
         ("font_size", 18.5),
         ("heading_font_size", 37),

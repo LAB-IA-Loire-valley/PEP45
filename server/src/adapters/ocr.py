@@ -77,6 +77,7 @@ def open_pdf_ocr(
     review_layout: PageReview | None = None,
     read_surya: RasterReader | None = None,
     positioned: bool = False,
+    report_stage: Callable[[str, int], None] | None = None,
 ) -> Iterator[Callable[[int], OcrPage]]:
     pdf = None
 
@@ -92,6 +93,7 @@ def open_pdf_ocr(
             and review_layout is None
             and read_surya is None
             and not positioned
+            and report_stage is None
         ):
             return recognize_pdf_page(pdf, page_number)
         return recognize_pdf_page(
@@ -101,6 +103,7 @@ def open_pdf_ocr(
             review_layout=review_layout,
             read_surya=read_surya,
             positioned=positioned,
+            report_stage=report_stage,
         )
 
     try:
@@ -268,12 +271,15 @@ def recognize_pdf_page(
     review_layout: PageReview | None = None,
     read_surya: RasterReader | None = None,
     positioned: bool = False,
+    report_stage: Callable[[str, int], None] | None = None,
 ) -> OcrPage:
     rendered = _render_pdf_page(
         pdf, page_number, positioned=positioned or read_surya is not None
     )
 
     def tesseract(image: bytes, number: int) -> OcrPage:
+        if report_stage is not None:
+            report_stage("ocr", number)
         page = _recognize_raster(image, number)
         return (
             review_page(image, page) if review_page is not None and page.lines else page

@@ -434,7 +434,7 @@ def test_pdf_import_and_preview_can_exceed_the_docx_upload_limit(
 def test_uncertain_ocr_words_are_highlighted_in_the_word_export(
     job_app, profile_settings, monkeypatch
 ):
-    def recognize(_source, number):
+    def recognize(_source, number, **_options):
         return OcrPage(number, ((OcrWord("Texte", False), OcrWord("incertain", True)),))
 
     monkeypatch.setattr("src.adapters.ocr.recognize_pdf_page", recognize)
@@ -460,7 +460,7 @@ def test_uncertain_ocr_words_are_highlighted_in_the_word_export(
 def test_one_pdf_job_accepts_and_exports_the_explicit_range_of_400_pages(
     job_app, profile_settings, monkeypatch
 ):
-    def recognize(_pdf, number):
+    def recognize(_pdf, number, **_options):
         return OcrPage(number, ((OcrWord(f"Repère {number}", False),),))
 
     monkeypatch.setattr("src.adapters.ocr.recognize_pdf_page", recognize)

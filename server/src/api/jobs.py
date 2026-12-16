@@ -3,7 +3,7 @@ from time import time
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Form, HTTPException, Request, Response, UploadFile
+from fastapi import APIRouter, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, ValidationError
 
@@ -21,6 +21,11 @@ from src.domain.profiles import ProfileOverrides
 router = APIRouter(prefix="/adaptations/jobs", tags=["adaptations"])
 
 
+class ProgressView(BaseModel):
+    stage: str
+    page: int | None = None
+
+
 class JobView(BaseModel):
     id: UUID
     status: JobStatus
@@ -34,6 +39,7 @@ class JobView(BaseModel):
     review_pages: tuple[int, ...] = ()
     review_available: bool = False
     validated: bool = False
+    progress: ProgressView | None = None
 
 
 class PdfPreview(BaseModel):
@@ -164,6 +170,9 @@ def get_adaptation_job(job_id: UUID, request: Request) -> JobView:
         else job.review_pages,
         review_available=bool(state),
         validated=bool(state and len(state["pages"]) == len(state["validated"])),
+        progress=request.app.state.job_files.read_progress(job.id, job.claim_id)
+        if job.status == JobStatus.RUNNING
+        else None,
     )
 
 
@@ -276,3 +285,25 @@ def change_review(request: Request, job_id: UUID, number: int, change: ReviewCha
                 raise HTTPException(422, "Correction de texte invalide.")
         review.update(state, number, change.edits, change.approved, job.profile)
         return review.view(state, number)
+
+
+@router.get("/{job_id}/source-thumbnail")
+def source_thumbnail(
+    request: Request, job_id: UUID, page: Annotated[int, Query(ge=1)] = 1
+):
+    from pypdfium2 import PdfiumError
+
+    job = _require_job(request.app.state.jobs, job_id)
+    if job.source_format != SourceFormat.PDF:
+        raise HTTPException(415, "L’aperçu est disponible pour les PDF.")
+    source = request.app.state.job_files.source_path(job_id, SourceFormat.PDF)
+    try:
+        return Response(
+            image_of(source, page),
+            media_type="image/png",
+            headers={"Cache-Control": "private, max-age=3600"},
+        )
+    except IndexError as exc:
+        raise HTTPException(404, "Page indisponible.") from exc
+    except (PdfiumError, OSError) as exc:
+        raise HTTPException(503, "Aperçu indisponible.") from exc

@@ -13,7 +13,15 @@ from pydantic import (
 
 from src.domain.reading import ReadingAids
 
-Font = Literal["Arial", "Luciole", "Verdana"]
+Font = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=120,
+        pattern=r"^[^\x00-\x1f\x7f]+$",
+    ),
+]
 PageLayout = Literal[
     "portrait", "landscape", "double_a5", "a3_portrait", "a3_landscape"
 ]

@@ -26,7 +26,7 @@ profiles_table = Table(
     Column("id", Uuid(), primary_key=True),
     Column("name", String(120), nullable=False),
     Column("author", String(120)),
-    Column("font", String(20), nullable=False),
+    Column("font", String(120), nullable=False),
     Column("font_size", Integer(), nullable=False),
     Column("bold", Boolean(), nullable=False),
     Column("line_spacing", Float(), nullable=False),
