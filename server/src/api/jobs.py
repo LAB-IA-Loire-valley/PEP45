@@ -108,6 +108,13 @@ def create_adaptation_job(
         source_format=source_format,
         selected_pages=selected_pages,
         isbn_ean=book_reference,
+        document_name="".join(
+            c
+            for c in (document.filename or "Document")
+            .replace("\\", "/")
+            .rsplit("/", 1)[-1]
+            if c.isprintable()
+        )[:255],
     )
     response.headers["Location"] = str(
         request.url_for("get_adaptation_job", job_id=job_id).path
@@ -307,3 +314,29 @@ def source_thumbnail(
         raise HTTPException(404, "Page indisponible.") from exc
     except (PdfiumError, OSError) as exc:
         raise HTTPException(503, "Aperçu indisponible.") from exc
+
+
+@router.get("")
+def search_jobs(
+    request: Request,
+    q: Annotated[str, Query(max_length=120)] = "",
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+    cursor: Annotated[str | None, Query(max_length=1000)] = None,
+):
+    try:
+        rows, next_cursor = request.app.state.jobs.search(q.strip(), limit, cursor)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {
+        "items": [
+            {
+                "job": get_adaptation_job(row.id, request),
+                "id": row.id,
+                "document_name": row.document_name or "Adaptation " + str(row.id)[:8],
+                "profile_name": row.profile_snapshot.get("name"),
+                "created_at": row.created_at,
+            }
+            for row in rows
+        ],
+        "next_cursor": next_cursor,
+    }

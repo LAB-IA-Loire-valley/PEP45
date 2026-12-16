@@ -18,6 +18,7 @@ from sqlalchemy import (
 from sqlalchemy.engine import Engine, RowMapping
 
 from src.adapters.database import metadata
+from src.adapters.pagination import decode_cursor, encode_cursor, pattern
 from src.domain.jobs import Claim, Job, JobStatus, SourceFormat
 from src.domain.profiles import Profile
 
@@ -31,6 +32,7 @@ jobs = Table(
     ),
     Column("selected_pages", JSON(none_as_null=True)),
     Column("isbn_ean", String(13)),
+    Column("document_name", String(255)),
     Column("status", String(16), nullable=False),
     Column("created_at", Float(), nullable=False),
     Column("attempts", Integer(), nullable=False),
@@ -73,6 +75,7 @@ class JobQueue:
         source_format: SourceFormat = SourceFormat.DOCX,
         selected_pages: tuple[int, ...] | None = None,
         isbn_ean: str | None = None,
+        document_name: str | None = None,
     ) -> None:
         with self.engine.begin() as connection:
             connection.execute(
@@ -82,6 +85,7 @@ class JobQueue:
                     source_format=source_format,
                     selected_pages=selected_pages,
                     isbn_ean=isbn_ean,
+                    document_name=document_name,
                     status=JobStatus.QUEUED,
                     created_at=now,
                     attempts=0,
@@ -93,6 +97,43 @@ class JobQueue:
         with self.engine.connect() as connection:
             row = connection.execute(statement).mappings().one_or_none()
         return _job(row) if row is not None else None
+
+    def search(self, query, limit, cursor):
+        table = jobs.c
+        statement = select(jobs)
+        if query:
+            statement = statement.where(
+                or_(
+                    table.document_name.ilike(pattern(query), escape="\\"),
+                    table.profile_snapshot["name"]
+                    .as_string()
+                    .ilike(pattern(query), escape="\\"),
+                    table.isbn_ean.ilike(pattern(query), escape="\\"),
+                )
+            )
+        position = decode_cursor(cursor, query, numeric=True)
+        if position:
+            created, identifier = position
+            statement = statement.where(
+                or_(
+                    table.created_at < created,
+                    and_(table.created_at == created, table.id < identifier),
+                )
+            )
+        with self.engine.connect() as conn:
+            rows = (
+                conn.execute(
+                    statement.order_by(table.created_at.desc(), table.id.desc()).limit(
+                        limit + 1
+                    )
+                )
+                .mappings()
+                .all()
+            )
+        selected = rows[:limit]
+        return selected, encode_cursor(
+            query, selected[-1].created_at, selected[-1].id
+        ) if len(rows) > limit else None
 
     def claim(self, *, now: float, lease_seconds: float) -> Claim | None:
         expired = and_(jobs.c.status == JobStatus.RUNNING, jobs.c.lease_until <= now)

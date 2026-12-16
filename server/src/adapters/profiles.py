@@ -9,15 +9,18 @@ from sqlalchemy import (
     String,
     Table,
     Uuid,
+    and_,
     delete,
     false,
     insert,
+    or_,
     select,
     update,
 )
 from sqlalchemy.engine import Engine
 
 from src.adapters.database import metadata
+from src.adapters.pagination import decode_cursor, encode_cursor, pattern
 from src.domain.profiles import Profile, ProfileSettings
 
 profiles_table = Table(
@@ -48,15 +51,47 @@ class ProfileRepository:
     def __init__(self, engine: Engine) -> None:
         self.engine = engine
 
-    def list(self) -> list[Profile]:
+    def list(self, limit: int | None = None) -> list[Profile]:
         statement = select(profiles_table).order_by(
             profiles_table.c.name, profiles_table.c.id
         )
+        if limit is not None:
+            statement = statement.limit(limit)
         with self.engine.connect() as connection:
             return [
                 Profile.model_validate(row)
                 for row in connection.execute(statement).mappings()
             ]
+
+    def search(self, query, limit, cursor):
+        table = profiles_table.c
+        statement = select(profiles_table)
+        if query:
+            statement = statement.where(
+                or_(
+                    table.name.ilike(pattern(query), escape="\\"),
+                    table.author.ilike(pattern(query), escape="\\"),
+                )
+            )
+        position = decode_cursor(cursor, query)
+        if position:
+            name, identifier = position
+            statement = statement.where(
+                or_(table.name > name, and_(table.name == name, table.id > identifier))
+            )
+        with self.engine.connect() as conn:
+            rows = (
+                conn.execute(statement.order_by(table.name, table.id).limit(limit + 1))
+                .mappings()
+                .all()
+            )
+        selected = rows[:limit]
+        return {
+            "items": [Profile.model_validate(row) for row in selected],
+            "next_cursor": encode_cursor(query, selected[-1].name, selected[-1].id)
+            if len(rows) > limit
+            else None,
+        }
 
     def get(self, profile_id: UUID) -> Profile | None:
         statement = select(profiles_table).where(profiles_table.c.id == profile_id)
