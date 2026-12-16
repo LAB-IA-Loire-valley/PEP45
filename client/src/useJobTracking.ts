@@ -12,6 +12,7 @@ type JobReference = {
 };
 
 export type TrackedJob = JobReference & {
+  createdAt?: number;
   job: AdaptationJob | null;
   error: string;
   refresh: number;
