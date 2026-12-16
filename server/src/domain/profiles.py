@@ -29,6 +29,15 @@ ExerciseLimit = Annotated[int, Field(strict=True, ge=2, le=6)]
 FontSize = Annotated[int, Field(strict=True, ge=14, le=36)]
 LetterSpacing = Annotated[int, Field(strict=True, ge=0, le=5)]
 
+TranscriberNote = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        max_length=3000,
+        pattern=r"^[^\x00-\x08\x0b\x0c\x0e-\x1f]*$",
+    ),
+]
+
 
 def _require_number(value: object) -> object:
     if type(value) not in (int, float):
@@ -64,6 +73,7 @@ class ProfileSettings(BaseModel):
     page_layout: PageLayout | None = None
     max_exercises_per_page: ExerciseLimit | None = None
     reading_aids: ReadingAids | None = None
+    transcriber_note: TranscriberNote | None = None
     black_title_banner: StrictBool = False
     simplify_instructions: StrictBool = False
 
@@ -84,6 +94,7 @@ class ProfileOverrides(BaseModel):
     page_layout: PageLayout | None = None
     max_exercises_per_page: ExerciseLimit | None = None
     reading_aids: ReadingAids | None = None
+    transcriber_note: TranscriberNote | None = None
     black_title_banner: StrictBool | None = None
     simplify_instructions: StrictBool | None = None
 

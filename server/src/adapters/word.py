@@ -159,6 +159,7 @@ class WordFormatter:
     @staticmethod
     def _apply_styles(document: WordDocument, settings: ProfileSettings) -> bytes:
         clear_arc_marks(document)
+        _apply_transcriber_note(document, settings.transcriber_note)
         parts = [document.part]
         parts.extend(
             part
@@ -214,6 +215,25 @@ class WordFormatter:
         output = BytesIO()
         document.save(output)
         return output.getvalue()
+
+
+def _apply_transcriber_note(document: WordDocument, note: str | None) -> None:
+    name = "Note du transcripteur"
+    if name in document.styles:
+        for paragraph in document.paragraphs:
+            if paragraph.style.name == name:
+                paragraph._p.getparent().remove(paragraph._p)
+    if not note:
+        return
+    if name not in document.styles:
+        style = document.styles.add_style(name, WD_STYLE_TYPE.PARAGRAPH)
+        style.base_style = document.styles["Normal"]
+    heading = document.add_paragraph(style=name)
+    heading.add_run(name).bold = True
+    heading.paragraph_format.keep_with_next = True
+    text = document.add_paragraph(note, style=name)
+    document.element.body.insert(0, heading._p)
+    heading._p.addnext(text._p)
 
 
 TITLE_STYLE = "Titre de leçon"

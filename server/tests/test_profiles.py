@@ -24,6 +24,7 @@ def test_profile_can_be_created_listed_updated_and_deleted(client, profile_setti
         "page_layout": None,
         "max_exercises_per_page": None,
         "reading_aids": None,
+        "transcriber_note": None,
         "black_title_banner": False,
         "simplify_instructions": False,
         **profile_settings,
@@ -124,3 +125,16 @@ def test_advanced_typography_persists_and_can_be_reset(client, profile_settings)
     assert client.get(url).json() == reset.json()
     assert {key: reset.json()[key] for key in advanced} == defaults
     client.delete(url)
+
+
+def test_transcriber_note_is_stored_in_the_profile(client, profile_settings):
+    response = client.post(
+        "/profiles",
+        json={**profile_settings, "transcriber_note": " Le cadre remplace le gras. "},
+    )
+    assert response.status_code == 201
+    assert response.json()["transcriber_note"] == "Le cadre remplace le gras."
+    assert (
+        client.get(response.headers["Location"]).json()["transcriber_note"]
+        == "Le cadre remplace le gras."
+    )

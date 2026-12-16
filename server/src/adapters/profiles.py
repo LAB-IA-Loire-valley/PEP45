@@ -8,6 +8,7 @@ from sqlalchemy import (
     Integer,
     String,
     Table,
+    Text,
     Uuid,
     and_,
     delete,
@@ -42,6 +43,7 @@ profiles_table = Table(
     Column("page_layout", String(20)),
     Column("max_exercises_per_page", Integer()),
     Column("reading_aids", JSON(none_as_null=True)),
+    Column("transcriber_note", Text()),
     Column("black_title_banner", Boolean(), nullable=False, server_default=false()),
     Column("simplify_instructions", Boolean(), nullable=False, server_default=false()),
 )
