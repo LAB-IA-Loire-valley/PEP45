@@ -11,6 +11,7 @@ from pypdfium2.raw import (
     FPDFTextObj_GetTextRenderMode,
 )
 
+from src.adapters.pdf_source_emphasis import char_indexes, native_emphasis
 from src.domain.ocr import (
     OcrPage,
     OcrParagraph,
@@ -28,12 +29,17 @@ class NativeLayer:
 
 
 def read_native_layer(
-    page: PdfPage, bitmap: PdfBitmap, figures: tuple[SourceFigure, ...]
+    page: PdfPage,
+    bitmap: PdfBitmap,
+    figures: tuple[SourceFigure, ...],
+    *,
+    detect_emphasis: bool = False,
 ) -> NativeLayer:
     coordinates = bitmap.get_posconv(page)
     words = []
     regions = []
     paths = []
+    styled = []
     with closing(page.get_textpage()) as textpage:
         for item in page.get_objects(
             filter=[FPDF_PAGEOBJ_TEXT, FPDF_PAGEOBJ_IMAGE, FPDF_PAGEOBJ_PATH],
@@ -84,7 +90,17 @@ def read_native_layer(
                         )
                     )
             else:
-                words.append(OcrWord(text, False, box))
+                word = OcrWord(text, False, box)
+                if detect_emphasis:
+                    styled.append((word, item))
+                else:
+                    words.append(word)
+        if styled:
+            indexes = char_indexes(textpage) if paths else {}
+            for word, item in styled:
+                words.extend(
+                    native_emphasis(word, item, textpage, coordinates, paths, indexes)
+                )
     regions = tuple(sorted(set(regions), key=lambda box: (box.top, box.left)))
     return NativeLayer(
         _lines(words),

@@ -1,6 +1,6 @@
 # PEP45 — État du progiciel
 
-Mis à jour le 16 décembre 2026. État de référence sur `dev` après la fusion de la [PR #64](https://github.com/LAB-IA-Loire-valley/PEP45/pull/64), commit `8aa09c9`. Ce document sert de point de reprise pour le développement et la recette.
+Mis à jour le 17 décembre 2026. La priorité 1, **Repères pédagogiques et consignes**, est intégrée à `dev` après la recette. Le prochain lot porte sur les tableaux, les figures et les zones de réponse.
 
 ## Objectif et périmètre
 
@@ -19,7 +19,7 @@ Le prototype vise une petite équipe, de l’ordre d’une dizaine de personnes.
 | Imports | PDF natif, scanné ou hybride, DOCX et DTBook 2005-3 en XML ou en ZIP illustré. Référence ISBN/EAN facultative. Pour un PDF, choix des pages ou traitement du document entier. L’import DTBook a été vérifié sur un exemple synthétique. |
 | Typographie et mise en page | Police, corps de 14 à 36 points, gras, capitales, interligne, interlettrage et texte en gris. Préservation du script dans les DOCX reconnus. A4 portrait et paysage, double A5, A3 manuel et plafond de 2 à 6 exercices identifiés par feuille. |
 | Aides à la lecture | Colorisation des mots ou des syllabes, lettres muettes et phonèmes. L’aperçu et le PDF ajoutent les arcs syllabiques et les couleurs ou surlignages calculés sur les lignes réellement affichées, y compris en double A5. |
-| Exercices et repères | Reconstruction de blocs d’exercice et rattachement des figures, tableaux et zones de réponse que le moteur reconnaît. Premier cas d’encadrement du gras d’origine avec mise à jour des consignes reconnues dans Word. |
+| Exercices et repères | Reconstruction de blocs d’exercice et rattachement des figures, tableaux et zones de réponse que le moteur reconnaît. Deux réglages indépendants remplacent le gras et le soulignement d’origine par un encadrement, un soulignement ou un surlignage noir. Le moteur ajuste la référence dans les consignes reconnues et signale les cas incertains. |
 | Relecture et exports | Éditeur de comparaison pour les PDF avec volets, zoom, navigation par page source et regroupement des feuilles adaptées. Corrections textuelles, validation par page et régénération des réglages. Note facultative du transcripteur dans le document adapté. Word éditable et PDF validé téléchargeables. Le dernier PDF validé reste disponible pendant la relecture d’une nouvelle version. |
 
 Les figures et tableaux restent modifiables dans Word. Les alertes techniques servent à la relecture dans l’atelier. La note du transcripteur peut expliquer à l’élève une convention de lecture de l’adaptation, par exemple le remplacement du gras pédagogique par un encadrement.
@@ -36,7 +36,6 @@ Les figures et tableaux restent modifiables dans Word. Les alertes techniques se
 
 | Priorité à valider | Travail et critère de vérification |
 | --- | --- |
-| 1. Repères pédagogiques et consignes | Étendre au soulignement d’origine, aux trois rendus demandés par le CDC (encadrer, souligner, surligner en noir) et aux PDF. Vérifier que la consigne continue de désigner les bons mots, même avec le gras global. Issues #24 et #27. |
 | 2. Tableaux, figures et exercices | Ajouter la recomposition des tableaux selon le profil et l’épaisseur des contours. Améliorer le placement et l’ajustement des figures ainsi que les zones de réponse. Vérifier les associations, les légendes, les mesures et la possibilité de réaliser chaque exercice après adaptation. Issues #25, #26 et #31. |
 | 3. Pagination et styles | Fiabiliser la double pagination selon la source, le maintien d’un exercice entier avec ses figures et les styles Word des titres, énoncés et exercices. Vérifier le plafond d’exercices sur des pages dont la structure est difficile à reconnaître. Issue #28. |
 | 4. Aides à la lecture et polices | Valider le flux de correction et de livraison Word lorsque les arcs et repères sont calculés dans le PDF paginé. Vérifier le script et les codes couleur d’origine depuis le PDF, ainsi que les prononciations ambiguës. Tester avec Arial, Verdana et Luciole réellement installées. |
@@ -46,7 +45,9 @@ Le CDC demande aussi **quatre retours terrain**, une **comparaison du PC et du s
 
 ## Recette et reprise
 
-- La référence fusionnée a passé la CI GitHub, **192 tests backend** sur le serveur de recette avec Tesseract activé et **28 tests client**. La navigation a été vérifiée dans Chromium de 390 à 1 440 pixels. Le résultat d’une recette ciblée s’applique aux cas testés.
+- La navigation a été vérifiée dans Chromium de 390 à 1 440 pixels lors de la recette de l’atelier.
+- Le lot repères a passé les **204 tests backend** avec Tesseract français et le moteur de lecture, ainsi que les **28 tests client**, le lint, les contrôles de format et le build client. La migration SQLite a été vérifiée sur un profil historique avec encadrement du gras. Un scan synthétique a été adapté, validé et téléchargé en PDF final par l’API. Les PDF rendus par LibreOffice ont permis de vérifier les trois repères sur les seuls mots ciblés, avec le gras global. Les consignes de la page Michel désignent des passages par leur couleur. Le codage couleur source en PDF relève de la priorité 4.
+- La généralisation de la détection et de l’association des repères reste à mesurer sur des scans réels de qualité variable et des supports qui s’étendent sur plusieurs blocs. [Recette des repères](recette-encadrement-pedagogique.md)
 - Démarrer depuis `dev`, appliquer `alembic upgrade head` depuis `server/`, puis utiliser la même base et le même stockage pour l’API et le worker. Installer les dépendances du moteur de lecture avec `npm ci --prefix server/reading-engine --ignore-scripts` depuis la racine. [Démarrage local](recette-adaptations.md) · [Recette de l’éditeur](editeur-comparaison.md) · [Export et DTBook](recette-export-final-dtbook.md)
 - Pour une recette représentative, vérifier les tableaux et rubriques de Baptiste dans *Le monde de Cléo*, les figures et problèmes de Florence et Éric dans *Maths en CE2*, et les blancs et repères colorés dans *Lecture Piano*. Ajouter des pages inédites pour vérifier la généralisation. [Recette des exercices](recette-exercices.md) · [Mise en page](recette-mise-en-page.md) · [Aides à la lecture](recette-aides-lecture.md)
 - Les sources et références métier restent dans `data/profiles/` et les résultats de recette dans le stockage local. Les données réelles restent hors Git. Les tests versionnés utilisent des exemples synthétiques ou autorisés.

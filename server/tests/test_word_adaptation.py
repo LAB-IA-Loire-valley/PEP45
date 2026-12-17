@@ -286,3 +286,77 @@ def test_flags_an_instruction_when_the_source_bold_cannot_be_identified(
     (review,) = tuple(output.comments)
     assert "À relire" in review.text
     assert output.paragraphs[0]._element.xpath(".//w:commentRangeStart")
+
+
+@pytest.mark.parametrize("source_mark", ["bold", "underline"])
+@pytest.mark.parametrize(
+    ("rendering", "reference", "property_name"),
+    [
+        ("box", "encadrés", "bdr"),
+        ("underline", "soulignés", "u"),
+        ("black_highlight", "surlignés en noir", "shd"),
+    ],
+)
+def test_converts_only_the_source_words_referenced_by_the_instruction(
+    profile_settings, source_mark, rendering, reference, property_name
+):
+    source = Document()
+    original_reference = "en gras" if source_mark == "bold" else "soulignés"
+    source.add_paragraph(f"Recopie les deux mots {original_reference} au singulier.")
+    support = source.add_paragraph("Le ")
+    setattr(support.add_run("chat"), source_mark, True)
+    support.add_run(" et le ")
+    style = source.styles.add_style("Repère source", WD_STYLE_TYPE.CHARACTER)
+    setattr(style.font, source_mark, True)
+    support.add_run("chien", style=style)
+    support.add_run(" dorment.")
+    data = BytesIO()
+    source.save(data)
+
+    settings = ProfileSettings.model_validate(
+        {**profile_settings, "bold": True, f"source_{source_mark}_emphasis": rendering}
+    )
+    result = WordFormatter().format(data.getvalue(), settings)
+    output = Document(BytesIO(result))
+
+    instruction, support = output.paragraphs
+    assert instruction.text == f"Recopie les deux mots {reference} au singulier."
+    assert all(run.bold for run in support.runs)
+    marks = [
+        run
+        for run in support.runs
+        if run._element.xpath(f"./w:rPr/w:{property_name}[@w:val!='none']")
+    ]
+    assert [run.text for run in marks] == ["chat", "chien"]
+    if rendering == "black_highlight":
+        assert all(str(run.font.color.rgb) == "FFFFFF" for run in marks)
+        assert all(
+            run._element.xpath('./w:rPr/w:shd[@w:fill="000000"]') for run in marks
+        )
+    assert not list(output.comments)
+
+
+def test_flags_a_replacement_that_would_make_two_source_groups_indistinguishable(
+    profile_settings,
+):
+    source = Document()
+    source.add_paragraph("Recopie les mots en gras et les mots soulignés.")
+    paragraph = source.add_paragraph("Le ")
+    paragraph.add_run("chat").bold = True
+    paragraph.add_run(" et le ")
+    paragraph.add_run("chien").underline = True
+    paragraph.add_run(" dorment.")
+    data = BytesIO()
+    source.save(data)
+    settings = ProfileSettings.model_validate(
+        {
+            **profile_settings,
+            "source_bold_emphasis": "underline",
+            "source_underline_emphasis": "preserve",
+        }
+    )
+    output = Document(BytesIO(WordFormatter().format(data.getvalue(), settings)))
+    assert output.paragraphs[0].text == source.paragraphs[0].text
+    assert output.paragraphs[1].runs[1].bold
+    assert output.paragraphs[1].runs[3].underline
+    assert list(output.comments)

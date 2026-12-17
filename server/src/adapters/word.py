@@ -1,5 +1,5 @@
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from io import BytesIO
 from zipfile import BadZipFile, ZipFile
 
@@ -21,7 +21,7 @@ from lxml.etree import XMLSyntaxError
 from src.adapters.reading_aids import ReadingAnalysisUnavailable, apply_reading_aids
 from src.adapters.word_arcs import clear_arc_marks
 from src.adapters.word_colors import apply_grayscale_text
-from src.adapters.word_emphasis import frame_source_bold
+from src.adapters.word_emphasis import adapt_source_emphasis
 from src.adapters.word_layout import (
     apply_page_layout,
     content_width,
@@ -95,12 +95,16 @@ class WordFormatter:
             fit_native_content(document)
         if settings.max_exercises_per_page is not None:
             limit_native_exercises(document, settings.max_exercises_per_page)
-        if settings.box_source_bold:
-            frame_source_bold(document, has_source_styles=True)
+        if settings.replaces_source_emphasis or settings.bold:
+            adapt_source_emphasis(document, settings)
         return self._apply_styles(document, settings)
 
     def format_text_pages(
-        self, pages: Iterable[tuple[str, ...] | OcrPage], settings: ProfileSettings
+        self,
+        pages: Iterable[tuple[str, ...] | OcrPage],
+        settings: ProfileSettings,
+        *,
+        on_emphasis_review: Callable[[int], None] | None = None,
     ) -> bytes:
         document = Document()
         section = document.sections[0]
@@ -112,7 +116,9 @@ class WordFormatter:
         section.bottom_margin = Pt(36)
         apply_page_layout(document, settings.page_layout)
         paginated = False
+        check_emphasis = settings.replaces_source_emphasis or settings.bold
         for page_index, lines in enumerate(pages):
+            previous = document.element.body.sectPr.getprevious()
             if isinstance(lines, OcrPage):
                 paginated = paginated or bool(
                     lines.exercises
@@ -148,19 +154,30 @@ class WordFormatter:
                         new_page=page_index > 0 and not paginated,
                         maximum=settings.max_exercises_per_page,
                     )
-                continue
-            maximum = settings.max_exercises_per_page
-            breaks = (
-                set(exercise_starts(lines)[maximum::maximum])
-                if maximum is not None
-                else set()
-            )
-            for line_index, line in enumerate(lines):
-                paragraph = document.add_paragraph(line)
-                if line_index in breaks or (page_index > 0 and line_index == 0):
-                    paragraph.paragraph_format.page_break_before = True
-        if settings.box_source_bold:
-            frame_source_bold(document, has_source_styles=False)
+            else:
+                maximum = settings.max_exercises_per_page
+                breaks = (
+                    set(exercise_starts(lines)[maximum::maximum])
+                    if maximum is not None
+                    else set()
+                )
+                for line_index, line in enumerate(lines):
+                    paragraph = document.add_paragraph(line)
+                    if line_index in breaks or (page_index > 0 and line_index == 0):
+                        paragraph.paragraph_format.page_break_before = True
+            if check_emphasis:
+                elements = (
+                    previous.itersiblings()
+                    if previous is not None
+                    else document.element.body
+                )
+                needs_review = adapt_source_emphasis(
+                    document, settings, elements=elements, native_word=False
+                )
+                if needs_review and on_emphasis_review is not None:
+                    on_emphasis_review(
+                        lines.number if isinstance(lines, OcrPage) else page_index + 1
+                    )
         return self._apply_styles(document, settings)
 
     @staticmethod
@@ -382,6 +399,10 @@ def _append_words(paragraph: Paragraph, words: tuple[OcrWord, ...]) -> None:
         if index:
             paragraph.add_run(" ")
         run = paragraph.add_run(word.text)
+        if word.source_bold is not None:
+            run.bold = word.source_bold
+        if word.source_underline is not None:
+            run.underline = word.source_underline
         if word.color is not None and paragraph.style.name != TITLE_STYLE:
             run.font.color.rgb = RGBColor.from_string(word.color)
         if word.uncertain:

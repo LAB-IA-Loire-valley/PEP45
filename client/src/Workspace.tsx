@@ -31,6 +31,11 @@ type Profiles = { items: Profile[]; loading: boolean; error: string };
 const number = new Intl.NumberFormat("fr-FR");
 const fileSize = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 });
 const allowedDocxSize = 10 * 1024 * 1024;
+const emphasisSummary = {
+  box: "Encadrement",
+  underline: "Soulignement",
+  black_highlight: "Surlignage noir",
+};
 
 const views = {
   accueil: {
@@ -155,6 +160,10 @@ export function Workspace() {
     (profile) => profile.id === profileId,
   );
   const typography = activeProfile ? { ...activeProfile, ...overrides } : null;
+  const boldEmphasis =
+    typography?.source_bold_emphasis ??
+    (typography?.box_source_bold ? "box" : "preserve");
+  const underlineEmphasis = typography?.source_underline_emphasis ?? "preserve";
   const activeJobs = tracker.items.filter(isActive).length;
 
   useEffect(() => {
@@ -716,8 +725,11 @@ export function Workspace() {
                             {typography.preserve_script
                               ? " · Script conservé"
                               : ""}
-                            {typography.box_source_bold
-                              ? " · Encadrement du gras d’origine"
+                            {boldEmphasis !== "preserve"
+                              ? ` · ${emphasisSummary[boldEmphasis]} du gras d’origine`
+                              : ""}
+                            {underlineEmphasis !== "preserve"
+                              ? ` · ${emphasisSummary[underlineEmphasis]} du soulignement d’origine`
                               : ""}
                           </p>
                         </div>

@@ -19,7 +19,9 @@ from src.adapters.ocr_detail import color_ocr_words, enrich_ocr_paragraph
 from src.adapters.pdf_figures import extract_isolated_figures
 from src.adapters.pdf_heading import native_numbered_heading
 from src.adapters.pdf_native import NativeLayer, merge_raster_regions, read_native_layer
+from src.adapters.pdf_raster_emphasis import add_raster_emphasis
 from src.adapters.table_layout import TableGrid, detect_pdf_grids, reconstruct_tables
+from src.domain.emphasis import has_source_reference
 from src.domain.ocr import (
     OcrError,
     OcrPage,
@@ -77,11 +79,12 @@ def open_pdf_ocr(
     review_layout: PageReview | None = None,
     read_surya: RasterReader | None = None,
     positioned: bool = False,
+    detect_emphasis: bool = False,
     report_stage: Callable[[str, int], None] | None = None,
-) -> Iterator[Callable[[int], OcrPage]]:
+) -> Iterator[Callable[..., OcrPage]]:
     pdf = None
 
-    def recognize(page_number: int) -> OcrPage:
+    def recognize(page_number: int, *, force_positioned: bool = False) -> OcrPage:
         nonlocal pdf
         if pdf is None:
             try:
@@ -92,7 +95,8 @@ def open_pdf_ocr(
             review_page is None
             and review_layout is None
             and read_surya is None
-            and not positioned
+            and not (positioned or force_positioned)
+            and not detect_emphasis
             and report_stage is None
         ):
             return recognize_pdf_page(pdf, page_number)
@@ -102,7 +106,8 @@ def open_pdf_ocr(
             review_page=review_page,
             review_layout=review_layout,
             read_surya=read_surya,
-            positioned=positioned,
+            positioned=positioned or force_positioned,
+            detect_emphasis=detect_emphasis,
             report_stage=report_stage,
         )
 
@@ -118,6 +123,7 @@ def _render_pdf_page(
     page_number: int,
     *,
     positioned: bool,
+    detect_emphasis: bool = False,
 ) -> RenderedPage:
     try:
         with closing(pdf[page_number - 1]) as page:
@@ -143,8 +149,15 @@ def _render_pdf_page(
                     heading = native_numbered_heading(page, bitmap)
                 except PdfiumError:
                     heading = None
+                if detect_emphasis and not positioned:
+                    with closing(page.get_textpage()) as text:
+                        positioned = has_source_reference(text.get_text_bounded())
                 native = (
-                    read_native_layer(page, bitmap, figures) if positioned else None
+                    read_native_layer(
+                        page, bitmap, figures, detect_emphasis=detect_emphasis
+                    )
+                    if positioned
+                    else None
                 )
             return RenderedPage(
                 output.getvalue(), figures, grids, heading, width, native
@@ -271,10 +284,14 @@ def recognize_pdf_page(
     review_layout: PageReview | None = None,
     read_surya: RasterReader | None = None,
     positioned: bool = False,
+    detect_emphasis: bool = False,
     report_stage: Callable[[str, int], None] | None = None,
 ) -> OcrPage:
     rendered = _render_pdf_page(
-        pdf, page_number, positioned=positioned or read_surya is not None
+        pdf,
+        page_number,
+        positioned=positioned or read_surya is not None,
+        detect_emphasis=detect_emphasis,
     )
 
     def tesseract(image: bytes, number: int) -> OcrPage:
@@ -300,9 +317,21 @@ def recognize_pdf_page(
             rendered.heading,
         )
     if review_layout is not None:
-        return review_layout(
+        page = review_layout(
             rendered.image, replace(page, width_points=rendered.width_points)
         )
+    if detect_emphasis:
+        lines = (
+            (
+                block.words
+                for block in page.paragraphs
+                if isinstance(block, OcrParagraph)
+            )
+            if page.paragraphs is not None
+            else page.lines
+        )
+        if any(has_source_reference(" ".join(w.text for w in line)) for line in lines):
+            page = add_raster_emphasis(page, rendered.image)
     return page
 
 

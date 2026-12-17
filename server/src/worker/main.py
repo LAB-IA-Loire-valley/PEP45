@@ -93,7 +93,9 @@ def process_next_job(
     review = Review(files.result_path(claim.id, claim.claim_id))
     processed = []
     review_pages: list[int] = []
+    emphasis_reviews: list[int] = []
     simplify = claim.profile.simplify_instructions
+    detect_emphasis = claim.profile.replaces_source_emphasis
 
     def track_pages(
         pages: Iterator[tuple[str, ...] | OcrPage],
@@ -103,7 +105,8 @@ def process_next_job(
                 claim.selected_pages[ordinal - 1] if claim.selected_pages else ordinal
             )
             if not isinstance(page, OcrPage) and (
-                claim.profile.max_exercises_per_page is not None
+                claim.profile.bold
+                or claim.profile.max_exercises_per_page is not None
                 or claim.profile.page_layout == "double_a5"
             ):
                 page = OcrPage(number, tuple((OcrWord(line, False),) for line in page))
@@ -129,9 +132,9 @@ def process_next_job(
             formatter = WordFormatter()
             if claim.source_format is SourceFormat.PDF:
 
-                def report_page(number):
+                def report_page(number, *, force_positioned=False):
                     progress("extraction", number)
-                    return recognize(number)
+                    return recognize(number, force_positioned=force_positioned)
 
                 with (
                     source.open("rb") as stream,
@@ -140,7 +143,8 @@ def process_next_job(
                         review_page=traced(review_pdf_page, "vision"),
                         review_layout=traced(review_pdf_layout, "vision"),
                         read_surya=traced(read_surya, "ocr"),
-                        positioned=simplify,
+                        positioned=simplify or detect_emphasis,
+                        detect_emphasis=True,
                         report_stage=progress,
                     ) as recognize,
                 ):
@@ -148,11 +152,16 @@ def process_next_job(
                         stream,
                         selected_pages=claim.selected_pages,
                         recognize=report_page,
-                        positioned=simplify,
+                        recognize_emphasis=lambda number: report_page(
+                            number, force_positioned=True
+                        ),
+                        positioned=simplify or detect_emphasis,
                         detect_columns=read_surya is not None,
                     )
                     output = formatter.format_text_pages(
-                        track_pages(pages), claim.profile
+                        track_pages(pages),
+                        claim.profile,
+                        on_emphasis_review=emphasis_reviews.append,
                     )
             elif claim.source_format is SourceFormat.XML:
                 output = formatter.format_document(
@@ -164,7 +173,11 @@ def process_next_job(
             files.write_result(claim.id, claim.claim_id, output)
             if processed:
                 progress("preview")
-                review_pages = list(review.start(processed, claim.profile))
+                review_pages = list(
+                    review.start(
+                        processed, claim.profile, emphasis_reviews=emphasis_reviews
+                    )
+                )
             else:
                 aids = claim.profile.reading_aids
                 progress("preview")

@@ -37,7 +37,7 @@ Pour un essai ponctuel, sélectionne un profil à 22 points, clique sur **Ajuste
 
 L’éditeur expose les réglages réellement appliqués. La mise en page, les couleurs de repérage, les aides à la lecture et la reconstruction des tableaux ou figures seront ajoutées aux profils au fur et à mesure que le moteur sait les appliquer.
 
-**Encadrer les mots en gras d’origine** applique le premier cas de mise en évidence pédagogique et ajuste la consigne associée dans les DOCX reconnus. Suivre la [recette d’encadrement](recette-encadrement-pedagogique.md).
+Dans **Repères de l’exercice**, les réglages **Gras d’origine** et **Soulignement d’origine** permettent de conserver le repère, d’encadrer, de souligner ou de surligner en noir. L’adaptation ajuste la consigne quand elle retrouve les mots ciblés. Suivre la [recette des repères pédagogiques](recette-encadrement-pedagogique.md).
 
 ## Essayer la typographie avancée
 

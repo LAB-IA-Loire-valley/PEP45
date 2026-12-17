@@ -23,6 +23,7 @@ from src.adapters.pdf_reading_arcs import draw_reading_arcs
 from src.adapters.reading_aids import unresolved_words
 from src.adapters.word import InvalidDocument, WordFormatter
 from src.adapters.word_arcs import document_for_arc_render
+from src.adapters.word_emphasis import REVIEW_EMPHASIS
 from src.domain.ocr import OcrPage, OcrParagraph, OcrWord, SourceFigure
 from src.domain.profiles import Profile
 from src.domain.reading import LineMarking
@@ -277,6 +278,8 @@ class Review:
             issues = list(page.alerts)
             if page.needs_layout_review and not issues:
                 issues.append("Vérifier la disposition des blocs et les consignes.")
+            if n in state.get("emphasis_reviews", ()):
+                issues.append(REVIEW_EMPHASIS)
             blocks = page.paragraphs or tuple(OcrParagraph(row) for row in page.lines)
             if any(
                 w.uncertain
@@ -345,13 +348,14 @@ class Review:
             if issues:
                 state["alerts"][str(n)] = list(dict.fromkeys(issues))
 
-    def start(self, pages, profile):
+    def start(self, pages, profile, *, emphasis_reviews=()):
         state = dict(
             pages=pages,
             changes={},
             validated=[],
             file=None,
             transcriber_note=profile.transcriber_note,
+            emphasis_reviews=emphasis_reviews,
         )
         self.inspect(state, profile)
         self.publish(state)
@@ -376,7 +380,11 @@ class Review:
             state["file"] = uuid4().hex + ".docx"
             pages = (self.read_page(state, n) for n in state["pages"])
             effective = self.profile(state, profile)
-            output = WordFormatter().format_text_pages(pages, effective)
+            emphasis_reviews = []
+            output = WordFormatter().format_text_pages(
+                pages, effective, on_emphasis_review=emphasis_reviews.append
+            )
+            state["emphasis_reviews"] = emphasis_reviews
             path = self.result(state)
             JobFiles._write(path, output)
             self.inspect(state, effective)
