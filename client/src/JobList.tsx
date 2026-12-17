@@ -82,7 +82,11 @@ export function JobList({
               )}
               {status === "succeeded" && !!job?.review_pages?.length && (
                 <p className="field-hint">
-                  Mise en page à vérifier. Pages du fichier source&nbsp;
+                  Mise en page à vérifier.{" "}
+                  {job.source_format === "pdf"
+                    ? "Pages du fichier source"
+                    : "Pages du document adapté"}
+                  &nbsp;
                   {job.review_pages.join(", ")}.
                 </p>
               )}

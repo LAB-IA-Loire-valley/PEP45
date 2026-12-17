@@ -28,6 +28,7 @@ PageLayout = Literal[
 ExerciseLimit = Annotated[int, Field(strict=True, ge=2, le=6)]
 FontSize = Annotated[int, Field(strict=True, ge=14, le=36)]
 LetterSpacing = Annotated[int, Field(strict=True, ge=0, le=5)]
+TableBorderWidth = Annotated[float, Field(strict=True, ge=0.5, le=2, multiple_of=0.5)]
 SourceEmphasis = Literal["bold", "underline"]
 EmphasisRendering = Literal["preserve", "box", "underline", "black_highlight"]
 
@@ -76,6 +77,8 @@ class ProfileSettings(BaseModel):
     heading_font_size: FontSize | None = None
     page_layout: PageLayout | None = None
     max_exercises_per_page: ExerciseLimit | None = None
+    fit_tables: StrictBool = False
+    table_border_width: TableBorderWidth | None = None
     reading_aids: ReadingAids | None = None
     transcriber_note: TranscriberNote | None = None
     black_title_banner: StrictBool = False
@@ -112,6 +115,8 @@ class ProfileOverrides(BaseModel):
     heading_font_size: FontSize | None = None
     page_layout: PageLayout | None = None
     max_exercises_per_page: ExerciseLimit | None = None
+    fit_tables: StrictBool | None = None
+    table_border_width: TableBorderWidth | None = None
     reading_aids: ReadingAids | None = None
     transcriber_note: TranscriberNote | None = None
     black_title_banner: StrictBool | None = None
@@ -127,6 +132,7 @@ class ProfileOverrides(BaseModel):
         "preserve_script",
         "box_source_bold",
         "source_underline_emphasis",
+        "fit_tables",
         "black_title_banner",
         "simplify_instructions",
         mode="before",

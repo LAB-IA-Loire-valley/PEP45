@@ -42,12 +42,28 @@ def test_orientation_applies_to_all_sections(
 
 def test_layout_is_saved_in_a_profile(client, profile_settings):
     response = client.post(
-        "/profiles", json={**profile_settings, "page_layout": "landscape"}
+        "/profiles",
+        json={
+            **profile_settings,
+            "page_layout": "landscape",
+            "fit_tables": True,
+            "table_border_width": 1.5,
+        },
     )
     assert response.status_code == 201
     url = response.headers["Location"]
     try:
-        assert client.get(url).json()["page_layout"] == "landscape"
+        saved = client.get(url).json()
+        assert saved["page_layout"] == "landscape"
+        assert saved["fit_tables"] is True
+        assert saved["table_border_width"] == 1.5
+        updated = client.put(
+            url,
+            json={**profile_settings, "fit_tables": False, "table_border_width": None},
+        )
+        assert updated.status_code == 200
+        assert updated.json()["fit_tables"] is False
+        assert updated.json()["table_border_width"] is None
     finally:
         client.delete(url)
 

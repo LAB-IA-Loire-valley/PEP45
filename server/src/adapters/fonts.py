@@ -29,3 +29,19 @@ def list_fonts():
             installed | {"Arial", "Luciole", "Verdana"}, key=str.casefold
         )
     ]
+
+
+@lru_cache(maxsize=64)
+def font_file(family: str, bold: bool, italic: bool = False) -> str | None:
+    pattern = (
+        family + (":weight=bold" if bold else "") + (":slant=italic" if italic else "")
+    )
+    try:
+        return (
+            subprocess.check_output(
+                ["fc-match", "--format=%{file}", "--", pattern], text=True, timeout=5
+            ).strip()
+            or None
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None

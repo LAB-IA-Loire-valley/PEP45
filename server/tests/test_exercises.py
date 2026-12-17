@@ -2,7 +2,7 @@ from io import BytesIO
 
 from docx import Document
 from pdf_samples import build_pdf
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from src.adapters.ocr import open_pdf_ocr
 from src.adapters.surya_reader import parse_surya_page
@@ -276,6 +276,64 @@ def test_matching_exercise_keeps_the_two_lists_and_dots_in_source_order():
     assert isinstance(result.paragraphs[1], SourceFigure)
     assert result.paragraphs[1].box.bottom < 300
     assert result.paragraphs[2].words[0].text == "2 Calcule."
+
+
+def test_illustrated_surya_grid_replaces_duplicate_figures_and_table(profile_settings):
+    from src.adapters.exercises import fuse_native
+    from src.adapters.pdf_native import NativeLayer
+    from src.domain.ocr import OcrPage, OcrWord, SourceBox, SourceFigure
+
+    data = BytesIO()
+    with Image.new("RGB", (500, 500), "white") as image:
+        draw = ImageDraw.Draw(image)
+        draw.rectangle((50, 95, 445, 178), fill="orange")
+        draw.rectangle((50, 206, 445, 288), fill="blue")
+        image.save(data, "PNG")
+    raw = data.getvalue()
+    instruction = "Entoure la bonne réponse."
+    following = "2 Calcule la somme."
+    layout = parse_surya_page(
+        raw,
+        {
+            "image_bbox": [0, 0, 500, 500],
+            "blocks": [
+                {"label": "Text", "bbox": [45, 50, 340, 75], "html": instruction},
+                {
+                    "label": "Table",
+                    "bbox": [45, 80, 455, 306],
+                    "html": "<table><tr><td><img alt='A'>Verre A</td><td>12 cL</td></tr>"
+                    "<tr><td><img alt='B'>Verre B</td><td>15 cL</td></tr></table>",
+                },
+                {"label": "Text", "bbox": [45, 350, 340, 375], "html": following},
+            ],
+        },
+        page_number=1,
+        width_points=400,
+    )
+    bands = (
+        SourceFigure(SourceBox(50, 95, 445, 178), raw, 320),
+        SourceFigure(SourceBox(50, 206, 445, 288), raw, 320),
+    )
+    lines = (
+        (OcrWord(instruction, False, SourceBox(45, 50, 340, 75)),),
+        (OcrWord(following, False, SourceBox(45, 350, 340, 375)),),
+    )
+    base = OcrPage(1, lines, bands, tuple(OcrParagraph(row) for row in lines))
+    result = fuse_native(base, layout, NativeLayer(lines, ()), raw, 400)
+    before, support, after = result.paragraphs
+    assert before.words[0].text == instruction
+    assert after.words[0].text == following
+    assert isinstance(support, SourceFigure)
+    assert all(support.box.contains(band.box) for band in bands)
+    assert result.figures == (support,)
+    assert any("grille illustrée" in alert.lower() for alert in result.alerts)
+
+    profile = ProfileSettings(
+        **profile_settings, page_layout="double_a5", fit_tables=True
+    )
+    output = Document(BytesIO(WordFormatter().format_text_pages([result], profile)))
+    assert not output.tables
+    assert len(output.inline_shapes) == 1
 
 
 def test_spacing_in_partial_words_follows_only_matching_visual_characters():

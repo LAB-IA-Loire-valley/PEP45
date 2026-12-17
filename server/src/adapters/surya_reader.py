@@ -94,7 +94,7 @@ def _read_html(value):
         node = html.fragment_fromstring(value, create_parent="div")
     except (etree.ParserError, ValueError):
         return None
-    for element in node.xpath(".//script|.//style|.//img|.//*[@class='img-desc']"):
+    for element in node.xpath(".//script|.//style|.//*[@class='img-desc']"):
         element.drop_tree()
     for element in node.xpath(".//br|.//p|.//div|.//li"):
         element.tail = " " + (element.tail or "")
@@ -150,7 +150,15 @@ def _table(node, box: SourceBox) -> OcrTable | None:
     cells = tuple(
         tuple(values.get((r, c), ()) for c in range(columns)) for r in range(len(rows))
     )
-    return OcrTable(cells, (1,) * columns, box, tuple(merges))
+    header_rows = 0
+    for row in rows:
+        entries = row.xpath("./td|./th")
+        if row.getparent().tag != "thead" and (
+            not entries or any(cell.tag != "th" for cell in entries)
+        ):
+            break
+        header_rows += 1
+    return OcrTable(cells, (1,) * columns, box, tuple(merges), header_rows)
 
 
 def parse_surya_page(
@@ -165,6 +173,7 @@ def parse_surya_page(
         raise OcrError("Les coordonnées de Surya sont invalides.")
 
     blocks, lines, figures = [], [], []
+    alerts = []
     review = False
     has_title = False
     number = None
@@ -191,12 +200,27 @@ def parse_surya_page(
                 continue
             node = _read_html(entry.get("html"))
             if label == "Table":
-                table = _table(node, box) if node is not None else None
+                # When the cells contain several images, preserve the original
+                # arrangement of the illustrations, labels and answer choices.
+                illustrated = (
+                    node is not None
+                    and len(node.xpath(".//table//td[.//img] | .//table//th[.//img]"))
+                    >= 2
+                )
+                table = (
+                    _table(node, box) if node is not None and not illustrated else None
+                )
                 if table is None:
                     review = True
-                    figure = _figure(raster, box, width_points, "table")
+                    figure = _figure(
+                        raster, box, width_points, "figure" if illustrated else "table"
+                    )
                     figures.append(figure)
                     blocks.append(figure)
+                    if illustrated:
+                        alerts.append(
+                            "Grille illustrée conservée en image. Vérifier la lisibilité."
+                        )
                 else:
                     blocks.append(table)
                 continue
@@ -252,4 +276,5 @@ def parse_surya_page(
         tuple(blocks),
         number if has_title else None,
         review,
+        alerts=tuple(dict.fromkeys(alerts)),
     )

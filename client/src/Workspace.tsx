@@ -725,6 +725,10 @@ export function Workspace() {
                             {typography.preserve_script
                               ? " · Script conservé"
                               : ""}
+                            {typography.fit_tables ? " · Tableaux ajustés" : ""}
+                            {typography.table_border_width != null
+                              ? ` · Contour des tableaux ${number.format(typography.table_border_width)} pt`
+                              : ""}
                             {boldEmphasis !== "preserve"
                               ? ` · ${emphasisSummary[boldEmphasis]} du gras d’origine`
                               : ""}

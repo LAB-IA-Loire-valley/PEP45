@@ -61,6 +61,32 @@ export function ProfilePageSettings({
         Maximum d’exercices repérés sur une feuille. Vérifiez le découpage dans
         l’éditeur.
       </p>
+      <label className="profile-checkbox">
+        <input
+          name="fit_tables"
+          type="checkbox"
+          defaultChecked={initial?.fit_tables ?? false}
+          aria-describedby="profile-table-fit-hint"
+        />
+        Adapter les tableaux à la largeur
+      </label>
+      <p className="field-hint" id="profile-table-fit-hint">
+        Les tableaux larges peuvent être fractionnés avec leurs en-têtes et
+        leurs libellés.
+      </p>
+      <label className="field">
+        Contour des tableaux
+        <select
+          name="table_border_width"
+          defaultValue={initial?.table_border_width ?? ""}
+        >
+          <option value="">Conserver</option>
+          <option value="0.5">0,5 pt</option>
+          <option value="1">1 pt</option>
+          <option value="1.5">1,5 pt</option>
+          <option value="2">2 pt</option>
+        </select>
+      </label>
     </fieldset>
   );
 }

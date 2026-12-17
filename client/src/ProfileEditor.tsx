@@ -122,6 +122,8 @@ export function ProfileEditor(props: Props) {
     const letterSpacing = form.get("letter_spacing");
     const pageLayout = form.get("page_layout");
     const exerciseLimit = form.get("max_exercises_per_page");
+    const fitTables = form.has("fit_tables");
+    const tableBorderWidth = form.get("table_border_width");
     const headingSize = form.get("heading_font_size");
     const note = String(form.get("transcriber_note") ?? "").trim();
     const formatting: AdaptationSettings = {
@@ -152,6 +154,16 @@ export function ProfileEditor(props: Props) {
         ? (pageLayout as AdaptationSettings["page_layout"])
         : null,
       max_exercises_per_page: exerciseLimit ? Number(exerciseLimit) : null,
+      ...(fitTables || typography?.fit_tables !== undefined
+        ? { fit_tables: fitTables }
+        : {}),
+      ...(tableBorderWidth || typography?.table_border_width !== undefined
+        ? {
+            table_border_width: tableBorderWidth
+              ? Number(tableBorderWidth)
+              : null,
+          }
+        : {}),
       heading_font_size: headingSize ? Number(headingSize) : null,
       black_title_banner: form.has("black_title_banner"),
       simplify_instructions: inline

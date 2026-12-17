@@ -20,6 +20,7 @@ from pypdfium2 import PdfDocument
 from src.adapters.job_files import JobFiles
 from src.adapters.pdf_line_marking import mark_rendered_lines
 from src.adapters.pdf_reading_arcs import draw_reading_arcs
+from src.adapters.pdf_tables import check_table_render, document_for_table_review
 from src.adapters.reading_aids import unresolved_words
 from src.adapters.word import InvalidDocument, WordFormatter
 from src.adapters.word_arcs import document_for_arc_render
@@ -54,6 +55,7 @@ def render_document(
     lines: LineMarking | None = None,
     double_a5: bool = False,
     grayscale: bool = False,
+    table_alerts: dict[int, list[str]] | None = None,
 ):
     converter = shutil.which("libreoffice")
     if not converter:
@@ -62,9 +64,18 @@ def render_document(
         with TemporaryDirectory() as folder:
             work = Path(folder)
             document, markers = document_for_arc_render(path) if arcs else (None, {})
+            words = ()
+            warning = ""
+            if table_alerts is not None:
+                table_document, words, incomplete = document_for_table_review(
+                    BytesIO(document) if document is not None else path
+                )
+                document = table_document or document
+                if incomplete:
+                    warning = "Certaines cellules demandent un contrôle visuel."
             source = path
             if document is not None:
-                source = work / "syllabes.docx"
+                source = work / "apercu.docx"
                 source.write_bytes(document)
             subprocess.run(
                 [
@@ -72,7 +83,9 @@ def render_document(
                     "-env:UserInstallation=" + (work / "office").as_uri(),
                     "--headless",
                     "--convert-to",
-                    "pdf",
+                    'pdf:writer_pdf_Export:{"ExportBookmarksToPDFDestination":{"type":"boolean","value":"true"}}'
+                    if words
+                    else "pdf",
                     "--outdir",
                     folder,
                     str(source),
@@ -82,13 +95,28 @@ def render_document(
                 capture_output=True,
             )
             rendered = work / source.with_suffix(".pdf").name
-            warning = ""
+            if words and table_alerts is not None:
+                try:
+                    table_alerts.update(check_table_render(rendered, words))
+                except Exception as error:
+                    logger.warning(
+                        "Contrôle des tableaux indisponible (%s).", type(error).__name__
+                    )
+                    table_alerts[0] = [
+                        "Contrôle automatique des tableaux indisponible."
+                    ]
+                warning = " ".join(filter(None, (warning, *table_alerts.pop(0, ()))))
             if markers:
                 illustrated = work / "adaptation-arcs.pdf"
                 _, positioned = draw_reading_arcs(rendered, illustrated, markers)
                 rendered = illustrated
                 if positioned != len(markers):
-                    warning = "Certains arcs sont à vérifier dans le PDF."
+                    warning = " ".join(
+                        filter(
+                            None,
+                            (warning, "Certains arcs sont à vérifier dans le PDF."),
+                        )
+                    )
             if lines:
                 marked = work / "lignes-reperees.pdf"
                 with PDF_LOCK:
@@ -262,6 +290,7 @@ class Review:
 
     def inspect(self, state, profile):
         aids = profile.reading_aids
+        table_alerts: dict[int, list[str]] = {}
         rendered, warning = render_document(
             self.result(state),
             profile.font,
@@ -269,6 +298,7 @@ class Review:
             lines=aids.lines if aids else None,
             double_a5=profile.page_layout == "double_a5",
             grayscale=profile.grayscale,
+            **({"table_alerts": table_alerts} if profile.fit_tables else {}),
         )
         state.update(
             warning=warning, preview=len(rendered), alerts={}, mapping={}, labels={}
@@ -280,6 +310,7 @@ class Review:
                 issues.append("Vérifier la disposition des blocs et les consignes.")
             if n in state.get("emphasis_reviews", ()):
                 issues.append(REVIEW_EMPHASIS)
+            issues.extend(state.get("format_alerts", {}).get(str(n), ()))
             blocks = page.paragraphs or tuple(OcrParagraph(row) for row in page.lines)
             if any(
                 w.uncertain
@@ -320,6 +351,8 @@ class Review:
                 state["mapping"][str(n)] = [
                     min(len(rendered), state["pages"].index(n) + 1)
                 ]
+            for output_page in state["mapping"].get(str(n), ()):
+                issues.extend(table_alerts.get(output_page, ()))
             for i, exercise in enumerate(page.exercises, 1):
                 group = blocks[exercise.start : exercise.end]
                 text = " ".join(
@@ -348,14 +381,14 @@ class Review:
             if issues:
                 state["alerts"][str(n)] = list(dict.fromkeys(issues))
 
-    def start(self, pages, profile, *, emphasis_reviews=()):
+    def start(self, pages, profile, *, format_alerts):
         state = dict(
             pages=pages,
             changes={},
             validated=[],
             file=None,
             transcriber_note=profile.transcriber_note,
-            emphasis_reviews=emphasis_reviews,
+            format_alerts=format_alerts,
         )
         self.inspect(state, profile)
         self.publish(state)
@@ -380,11 +413,16 @@ class Review:
             state["file"] = uuid4().hex + ".docx"
             pages = (self.read_page(state, n) for n in state["pages"])
             effective = self.profile(state, profile)
-            emphasis_reviews = []
+            format_alerts = {}
+
+            def report_review(number, message):
+                format_alerts.setdefault(str(number), []).append(message)
+
             output = WordFormatter().format_text_pages(
-                pages, effective, on_emphasis_review=emphasis_reviews.append
+                pages, effective, on_review=report_review
             )
-            state["emphasis_reviews"] = emphasis_reviews
+            state.pop("emphasis_reviews", None)
+            state["format_alerts"] = format_alerts
             path = self.result(state)
             JobFiles._write(path, output)
             self.inspect(state, effective)

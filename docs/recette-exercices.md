@@ -30,6 +30,17 @@ ssh -p 43 -N -L 127.0.0.1:15182:127.0.0.1:5182 nathan@10.0.18.215
 4. Sur une copie de test, utiliser **Corriger**, modifier un texte et **Enregistrer**. Vérifier le nouvel aperçu et le Word téléchargé. Cliquer sur **Valider cette page** après relecture. Le statut global est validé quand toutes les pages sont relues.
 5. Pour une ancienne adaptation sans données de relecture, soumettre à nouveau la source. Les tableaux et les illustrations se retouchent dans le Word téléchargé. Une modification dans Word ne remonte pas dans l’atelier.
 
+## Recomposition des tableaux
+
+1. Appliquer la migration `0021_profile_table_settings` et redémarrer l’API et le worker. Dans le profil, ouvrir **Mise en page**, activer **Adapter les tableaux à la largeur** et choisir **1,5 pt** dans **Contour des tableaux**. Les deux réglages fonctionnent indépendamment.
+2. Créer un tableau avec une première colonne de libellés, plusieurs colonnes de valeurs numériques et une ligne d’en-tête. En double A5 à 24 pt, vérifier dans Word et dans le PDF que chaque partie reprend l’en-tête et la colonne de libellés. Rechercher une valeur par son libellé et son en-tête, puis vérifier que le contour extérieur est épaissi.
+3. Tester un tableau large dont la structure est ambiguë. Vérifier que les cellules restent associées et que les mots coupés sont nommés dans les alertes de l’éditeur PDF. Si le format choisi manque de place, régénérer en A3 paysage à la même taille de texte. Vérifier que « hippopotame » et les autres mots tiennent chacun sur une ligne et que les alertes disparaissent.
+4. Tester un tableau à cellules fusionnées. Vérifier que sa fusion et ses en-têtes sont conservés, que les lignes s’agrandissent au besoin et qu’une valeur et son unité restent ensemble, par exemple « 25 cL ». Vérifier le Word éditable et les en-têtes répétés dans le PDF paginé.
+
+Les en-têtes explicites de Word et de Surya sont repris. Lorsque le moteur retrouve une grille de valeurs numériques avec des libellés de lignes distincts, il peut identifier une première ligne d’en-têtes textuels. La largeur est calculée après application de la police, du corps et de l’interlettrage. Le contrôle des lignes du PDF complète ce calcul. Les tableaux plus complexes demandent une vérification manuelle. L’adaptation des tableaux s’applique aux grilles déjà reconnues par l’extraction.
+
+Sur la page 131 de *Maths en CE2*, sélectionner la page physique 10. Quand Surya identifie une grille dont plusieurs cellules contiennent des images, le Word reprend la zone source en une seule image et laisse la consigne éditable. Vérifier la présence des six cartes, de leurs libellés et de leurs choix, ainsi que l’alerte de lisibilité dans l’éditeur PDF.
+
 ## Résultats et limites
 
 Le serveur utilise Surya 2.5 et le modèle local identifié par le tag Ollama `qwen4:35b-a3b-q4_K_M` pour la vision et le texte. Les mesures couvrent la soumission par API, le worker, l’aperçu et le téléchargement. Le script interroge le serveur toutes les trois secondes. Les cas ont été lancés en série.
@@ -48,6 +59,8 @@ Les 12 pages de Florence donnent 39 pages dans l’aperçu LibreOffice. Le DOCX 
 Le contrôle visuel confond parfois cases et pointillés. Il peut aussi manquer une illustration dans un groupe. Les corrections de texte ne relancent pas Qwen et les alertes visuelles initiales restent consultables. La correction et la validation ont été vérifiées dans Chromium sur un PDF synthétique, jusqu’à la lecture du DOCX téléchargé.
 
 ## Configuration de recette
+
+Les parcours d’adaptation sont à valider avec Surya 2.5 et Qwen actifs sur le serveur RTX. Contrôler dans les journaux les appels à Surya sur les scans et les pages complexes, à Qwen Vision pour l’interprétation et à Qwen texte lorsque le profil demande de rendre les consignes plus directes. Pour la recette de référence, désactiver le secours OCR en faisant pointer `PEP45_TESSERACT_BIN` vers une commande qui échoue explicitement. Consigner les appels réussis, les alertes et les vérifications du Word et du PDF final.
 
 Les deux appels à Qwen utilisent le même modèle sur la boucle locale. Le worker accepte les paramètres de l’atelier RTX ci-dessous en plus de la [configuration de Surya](recette-surya.md). L’aperçu nécessite LibreOffice sur le serveur et le contrôle de police utilise `fc-match`.
 

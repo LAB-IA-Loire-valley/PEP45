@@ -5,6 +5,7 @@ from docx.enum.section import WD_ORIENT
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Emu, Mm, Twips
+from docx.table import Table
 
 from src.adapters.exercises import INSTRUCTION, PROBLEM
 from src.domain.profiles import PageLayout
@@ -56,31 +57,36 @@ def content_width(section) -> Emu:
     return Emu(width)
 
 
-def fit_native_content(document: Document) -> None:
+def fit_native_content(document: Document, *, resize_tables: bool = True) -> None:
     # A DOCX can define different margins for each section of the selected format.
     width = min(content_width(section) for section in document.sections)
     for shape in document.inline_shapes:
         if shape.width > width:
             shape.height = Emu(round(shape.height * width / shape.width))
             shape.width = width
-    for table in document.tables:
-        twips = [column.width.twips if column.width else 0 for column in table.columns]
-        native_width = sum(twips)
-        if native_width <= width.twips:
-            continue
-        ratio = width.twips / native_width
-        for column, original in zip(table.columns, twips, strict=True):
-            column.width = Twips(int(original * ratio))
-        # Adjust widths once per cell, including merged cells.
-        for cell_width in table._tbl.xpath("./w:tr/w:tc/w:tcPr/w:tcW"):
-            if cell_width.get(qn("w:type")) == "dxa":
-                cell_width.set(
-                    qn("w:w"), str(int(int(cell_width.get(qn("w:w"), "0")) * ratio))
-                )
-        table_width = table._tbl.tblPr.find(qn("w:tblW"))
-        if table_width is not None:
-            table_width.set(qn("w:type"), "dxa")
-            table_width.set(qn("w:w"), str(width.twips))
+    if resize_tables:
+        for table in document.tables:
+            fit_table_width(table, width.twips)
+
+
+def fit_table_width(table: Table, available: int) -> None:
+    widths = [column.width.twips if column.width else 0 for column in table.columns]
+    native_width = sum(widths)
+    if available <= 0 or native_width <= available:
+        return
+    ratio = available / native_width
+    for column, original in zip(table.columns, widths, strict=True):
+        column.width = Twips(int(original * ratio))
+    # Adjust widths once per cell, including merged cells.
+    for cell_width in table._tbl.xpath("./w:tr/w:tc/w:tcPr/w:tcW"):
+        if cell_width.get(qn("w:type")) == "dxa":
+            cell_width.set(
+                qn("w:w"), str(int(int(cell_width.get(qn("w:w"), "0")) * ratio))
+            )
+    table_width = table._tbl.tblPr.find(qn("w:tblW"))
+    if table_width is not None:
+        table_width.set(qn("w:type"), "dxa")
+        table_width.set(qn("w:w"), str(available))
 
 
 _NUMBERED = re.compile(r"^\s*\d{1,4}(?:[.)º°]|\s)\s*")
