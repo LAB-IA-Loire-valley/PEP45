@@ -28,6 +28,8 @@ PageLayout = Literal[
 ExerciseLimit = Annotated[int, Field(strict=True, ge=2, le=6)]
 FontSize = Annotated[int, Field(strict=True, ge=14, le=36)]
 LetterSpacing = Annotated[int, Field(strict=True, ge=0, le=5)]
+SourceEmphasis = Literal["bold", "underline"]
+EmphasisRendering = Literal["preserve", "box", "underline", "black_highlight"]
 
 TranscriberNote = Annotated[
     str,
@@ -69,6 +71,8 @@ class ProfileSettings(BaseModel):
     grayscale: StrictBool = False
     preserve_script: StrictBool = False
     box_source_bold: StrictBool = False
+    source_bold_emphasis: EmphasisRendering | None = None
+    source_underline_emphasis: EmphasisRendering = "preserve"
     heading_font_size: FontSize | None = None
     page_layout: PageLayout | None = None
     max_exercises_per_page: ExerciseLimit | None = None
@@ -76,6 +80,19 @@ class ProfileSettings(BaseModel):
     transcriber_note: TranscriberNote | None = None
     black_title_banner: StrictBool = False
     simplify_instructions: StrictBool = False
+
+    @property
+    def bold_emphasis(self) -> EmphasisRendering:
+        return self.source_bold_emphasis or (
+            "box" if self.box_source_bold else "preserve"
+        )
+
+    @property
+    def replaces_source_emphasis(self) -> bool:
+        return (
+            self.bold_emphasis != "preserve"
+            or self.source_underline_emphasis != "preserve"
+        )
 
 
 class ProfileOverrides(BaseModel):
@@ -90,6 +107,8 @@ class ProfileOverrides(BaseModel):
     grayscale: StrictBool | None = None
     preserve_script: StrictBool | None = None
     box_source_bold: StrictBool | None = None
+    source_bold_emphasis: EmphasisRendering | None = None
+    source_underline_emphasis: EmphasisRendering | None = None
     heading_font_size: FontSize | None = None
     page_layout: PageLayout | None = None
     max_exercises_per_page: ExerciseLimit | None = None
@@ -107,6 +126,7 @@ class ProfileOverrides(BaseModel):
         "grayscale",
         "preserve_script",
         "box_source_bold",
+        "source_underline_emphasis",
         "black_title_banner",
         "simplify_instructions",
         mode="before",

@@ -20,6 +20,67 @@ from src.domain.ocr import OcrPage, OcrParagraph, OcrWord
 from src.worker.main import process_next_job
 
 
+def test_pdf_pedagogical_marks_survive_worker_and_regeneration(
+    job_app, profile_settings, monkeypatch
+):
+    pdf = build_pdf(
+        b"BT /F1 14 Tf 40 350 Td (Recopie les mots en gras.) Tj ET\n"
+        b"BT /F1 14 Tf 40 320 Td (Le ) Tj /F2 14 Tf (chat) Tj /F1 14 Tf ( dort.) Tj ET",
+        b"BT /F1 14 Tf 40 350 Td (Entoure les mots soulign\\351s.) Tj ET\n"
+        b"BT /F1 14 Tf 40 320 Td (Le chien dort.) Tj ET\n"
+        b"0.6 w 58 317.8 m 90 317.8 l S",
+        b"BT /F1 14 Tf 40 350 Td (Recopie les mots en gras.) Tj ET\n"
+        b"BT /F2 14 Tf 40 320 Td (Tout est en gras.) Tj ET",
+    )
+    monkeypatch.setattr(
+        "src.adapters.review.render_document", lambda *a, **k: (["", "", ""], None)
+    )
+    with TestClient(job_app) as client:
+        profile = client.post(
+            "/profiles",
+            json={
+                **profile_settings,
+                "source_bold_emphasis": "box",
+                "source_underline_emphasis": "black_highlight",
+            },
+        )
+        assert profile.status_code == 201
+        job = client.post(
+            "/adaptations/jobs",
+            data={"profile_id": profile.json()["id"]},
+            files={"document": ("repères.pdf", pdf)},
+        )
+        url = job.headers["Location"]
+        assert process_next_job(job_app.state.jobs, job_app.state.job_files)
+        assert client.get(url).json()["status"] == "succeeded"
+        output = Document(BytesIO(client.get(f"{url}/result").content))
+        sentences = [p.text for p in output.paragraphs]
+        assert "Recopie les mots encadrés." in sentences
+        assert "Entoure les mots surlignés en noir." in sentences
+        assert "Recopie les mots en gras." in sentences
+        assert output.element.xpath(".//w:r[w:rPr/w:bdr]/w:t")[0].text == "chat"
+        assert (
+            output.element.xpath('.//w:r[w:rPr/w:shd[@w:fill="000000"]]/w:t')[0].text
+            == "chien"
+        )
+        third = client.get(f"{url}/review/3").json()
+        assert any("Repères pédagogiques" in alert for alert in third["alerts"])
+
+        edited = client.put(
+            f"{url}/review/3",
+            json={
+                "revision": third["revision"],
+                "validate": False,
+                "edits": {},
+                "settings": {"source_bold_emphasis": "underline"},
+            },
+        )
+        assert edited.status_code == 200
+        updated = Document(BytesIO(client.get(f"{url}/result").content))
+        assert "Recopie les mots soulignés." in [p.text for p in updated.paragraphs]
+        assert not updated.element.xpath(".//w:rPr/w:bdr")
+
+
 @pytest.fixture
 def job_app(database_url, tmp_path):
     yield create_app(database_url=database_url, storage_dir=tmp_path)

@@ -7,6 +7,7 @@ from pypdf import PageObject, PdfReader
 from pypdf.errors import PyPdfError
 
 from src.adapters.word import DocumentTooLarge, InvalidDocument
+from src.domain.emphasis import has_source_reference
 from src.domain.ocr import OcrError, OcrPage
 
 MAX_PAGE_STREAM_BYTES = 2 * 1024 * 1024
@@ -128,6 +129,7 @@ def iter_pdf_pages(
     *,
     selected_pages: tuple[int, ...] | None = None,
     recognize: Callable[[int], OcrPage] | None = None,
+    recognize_emphasis: Callable[[int], OcrPage] | None = None,
     positioned: bool = False,
     detect_columns: bool = False,
 ) -> Iterator[tuple[str, ...] | OcrPage]:
@@ -152,4 +154,9 @@ def iter_pdf_pages(
                     raise
                 yield recognize(number)
             else:
-                yield lines
+                if recognize_emphasis and any(
+                    has_source_reference(line) for line in lines
+                ):
+                    yield recognize_emphasis(number)
+                else:
+                    yield lines

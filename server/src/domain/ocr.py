@@ -35,6 +35,8 @@ class OcrWord:
     uncertain: bool
     box: SourceBox | None = None
     color: str | None = None
+    source_bold: bool | None = None
+    source_underline: bool | None = None
 
 
 @dataclass(frozen=True)

@@ -1,6 +1,9 @@
 export type PageLayout =
   "portrait" | "landscape" | "double_a5" | "a3_portrait" | "a3_landscape";
 
+export type EmphasisRendering =
+  "preserve" | "box" | "underline" | "black_highlight";
+
 export interface ReadingPhoneme {
   sound: string;
   color: string | null;
@@ -39,6 +42,8 @@ export interface AdaptationSettings {
   grayscale: boolean;
   preserve_script: boolean;
   box_source_bold: boolean;
+  source_bold_emphasis?: EmphasisRendering | null;
+  source_underline_emphasis?: EmphasisRendering;
   heading_font_size: number | null;
   black_title_banner: boolean;
   simplify_instructions: boolean;

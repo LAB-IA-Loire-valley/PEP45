@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FormEvent,
+} from "react";
 
 import {
   createProfile,
@@ -6,6 +12,7 @@ import {
   type Profile,
   type ProfileSettings,
   type AdaptationSettings,
+  type EmphasisRendering,
 } from "./api";
 import { Icon, IconButton } from "./Icon";
 import { ProfileReadingAids } from "./ProfileReadingAids";
@@ -30,12 +37,36 @@ type Props = { onDismiss: () => void } & (
     }
 );
 
+const emphasisOptions: Record<EmphasisRendering, string> = {
+  preserve: "Conserver",
+  box: "Encadrer",
+  underline: "Souligner",
+  black_highlight: "Surligner en noir",
+};
+
+const emphasisExample = {
+  box: ["encadrés", { border: "1.5px solid currentColor", padding: "1px 5px" }],
+  underline: ["soulignés", { textDecoration: "underline" }],
+  black_highlight: [
+    "surlignés en noir",
+    { color: "white", background: "black" },
+  ],
+} satisfies Record<
+  Exclude<EmphasisRendering, "preserve">,
+  [string, CSSProperties]
+>;
+
 export function ProfileEditor(props: Props) {
   const { onDismiss } = props;
   const temporary = props.mode === "temporary";
   const inline = temporary && props.presentation === "page";
   const profile = temporary ? null : props.profile;
   const typography = temporary ? props.typography : profile;
+  const initialBoldEmphasis =
+    typography?.source_bold_emphasis ??
+    (typography?.box_source_bold ? "box" : "preserve");
+  const initialUnderlineEmphasis =
+    typography?.source_underline_emphasis ?? "preserve";
   const dialog = useRef<HTMLDialogElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
   const [fonts, setFonts] = useState<FontFamily[]>(
@@ -69,7 +100,8 @@ export function ProfileEditor(props: Props) {
     grayscale: typography?.grayscale ?? false,
     banner: typography?.black_title_banner ?? false,
     heading: typography?.heading_font_size ?? null,
-    boxed: typography?.box_source_bold ?? false,
+    boldEmphasis: initialBoldEmphasis,
+    underlineEmphasis: initialUnderlineEmphasis,
     simplify: typography?.simplify_instructions ?? false,
   });
   const sampleSize = Math.min(36, Math.max(14, Number(sample.size) || 18));
@@ -107,7 +139,15 @@ export function ProfileEditor(props: Props) {
       letter_spacing: letterSpacing ? Number(letterSpacing) : null,
       grayscale: form.has("grayscale"),
       preserve_script: form.has("preserve_script"),
-      box_source_bold: form.has("box_source_bold"),
+      box_source_bold: sample.boldEmphasis === "box",
+      ...(typography?.source_bold_emphasis != null ||
+      sample.boldEmphasis !== initialBoldEmphasis
+        ? { source_bold_emphasis: sample.boldEmphasis }
+        : {}),
+      ...(typography?.source_underline_emphasis !== undefined ||
+      sample.underlineEmphasis !== initialUnderlineEmphasis
+        ? { source_underline_emphasis: sample.underlineEmphasis }
+        : {}),
       page_layout: pageLayout
         ? (pageLayout as AdaptationSettings["page_layout"])
         : null,
@@ -455,20 +495,34 @@ export function ProfileEditor(props: Props) {
               Elle apparaît en tête du Word et du PDF adaptés.
             </small>
           </label>
-          <label className="profile-checkbox">
-            <input
-              type="checkbox"
-              name="box_source_bold"
-              aria-describedby="profile-source-bold-hint"
-              checked={sample.boxed}
-              onChange={(e) =>
-                setSample({ ...sample, boxed: e.target.checked })
-              }
-            />
-            Encadrer les mots en gras d’origine
-          </label>
-          <p className="field-hint" id="profile-source-bold-hint">
-            Dans un DOCX, adapte aussi la consigne qui désigne ces mots.
+          {(
+            [
+              ["Gras d’origine", "boldEmphasis"],
+              ["Soulignement d’origine", "underlineEmphasis"],
+            ] as const
+          ).map(([label, key]) => (
+            <label className="field" key={key}>
+              {label}
+              <select
+                aria-describedby="profile-emphasis-hint"
+                value={sample[key]}
+                onChange={(event) =>
+                  setSample({
+                    ...sample,
+                    [key]: event.target.value as EmphasisRendering,
+                  })
+                }
+              >
+                {Object.entries(emphasisOptions).map(([value, name]) => (
+                  <option key={value} value={value}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ))}
+          <p className="field-hint" id="profile-emphasis-hint">
+            La consigne suit le nouveau repère quand les mots sont identifiés.
           </p>
           <label className="profile-checkbox">
             <input
@@ -523,23 +577,28 @@ export function ProfileEditor(props: Props) {
           </p>
           <div className="preview-exercise">
             <span className="preview-kicker">REPÈRES PÉDAGOGIQUES</span>
-            <p>
-              {sample.simplify ? "Observe" : "Tu dois observer"} les mots{" "}
-              {sample.boxed ? "encadrés" : "en gras"}.
-            </p>
-            <p>
-              Le{" "}
-              <span
-                style={{
-                  border: sample.boxed ? "1.5px solid currentColor" : undefined,
-                  padding: sample.boxed ? "1px 5px" : undefined,
-                  fontWeight: sample.boxed ? 400 : 700,
-                }}
-              >
-                chat
-              </span>{" "}
-              dort.
-            </p>
+            {(
+              [
+                [sample.boldEmphasis, "chat", ["en gras", { fontWeight: 700 }]],
+                [sample.underlineEmphasis, "chien", emphasisExample.underline],
+              ] satisfies [EmphasisRendering, string, [string, CSSProperties]][]
+            ).map(([rendering, word, original]) => {
+              const [reference, style] =
+                rendering === "preserve"
+                  ? original
+                  : emphasisExample[rendering];
+              return (
+                <div key={word}>
+                  <p>
+                    {sample.simplify ? "Observe" : "Tu dois observer"} les mots{" "}
+                    {reference}.
+                  </p>
+                  <p style={{ fontWeight: sample.bold ? 700 : 400 }}>
+                    Le <span style={style}>{word}</span> dort.
+                  </p>
+                </div>
+              );
+            })}
           </div>
           <p className="field-hint">
             L’aperçu dépend des polices de votre poste. Le Word utilise la

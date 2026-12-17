@@ -39,6 +39,13 @@ profiles_table = Table(
     Column("grayscale", Boolean(), nullable=False, server_default=false()),
     Column("preserve_script", Boolean(), nullable=False, server_default=false()),
     Column("box_source_bold", Boolean(), nullable=False, server_default=false()),
+    Column("source_bold_emphasis", String(16)),
+    Column(
+        "source_underline_emphasis",
+        String(16),
+        nullable=False,
+        server_default="preserve",
+    ),
     Column("heading_font_size", Integer()),
     Column("page_layout", String(20)),
     Column("max_exercises_per_page", Integer()),

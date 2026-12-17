@@ -65,6 +65,37 @@ def _phrase(words: list[OcrWord], hint: str) -> str:
     return text
 
 
+def _text_with_emphasis(text, items, box):
+    ordered = [word for row in _rows(items) for word in row]
+    fallback = (OcrWord(text, False, box),)
+    if not any(
+        w.source_bold is not None or w.source_underline is not None for w in ordered
+    ):
+        return fallback
+    source = [
+        (char, word) for word in ordered for char in word.text if not char.isspace()
+    ]
+    if "".join(char for char, _ in source) != "".join(text.split()):
+        return fallback
+    offset = 0
+    styled = []
+    for token in text.split():
+        marks = [word for _, word in source[offset : offset + len(token)]]
+        offset += len(token)
+        bold = {word.source_bold for word in marks}
+        underline = {word.source_underline for word in marks}
+        styled.append(
+            OcrWord(
+                token,
+                False,
+                box,
+                source_bold=bold.pop() if len(bold) == 1 else None,
+                source_underline=underline.pop() if len(underline) == 1 else None,
+            )
+        )
+    return tuple(styled) if " ".join(w.text for w in styled) == text else fallback
+
+
 def _rules(paths, width, height):
     found = []
     for box in paths:
@@ -415,6 +446,13 @@ def fuse_native(
                 r
                 for r in rules
                 if _inside(r, box)
+                and not any(
+                    w.source_underline
+                    and w.box.left < r.right
+                    and r.left < w.box.right
+                    and abs(w.box.bottom - r.bottom) <= (w.box.bottom - w.box.top) * 0.6
+                    for w in items
+                )
                 and any(
                     w.box.left < r.left
                     and abs(w.box.bottom - r.bottom) < height * 0.019
@@ -470,7 +508,9 @@ def fuse_native(
                 and _text(base.paragraphs[0]) == text
             ):
                 layout = replace(layout, printed_number=base.printed_number)
-            result.append(OcrParagraph((OcrWord(text, False, box),), role, block.label))
+            result.append(
+                OcrParagraph(_text_with_emphasis(text, items, box), role, block.label)
+            )
 
         # Keep geometric workspaces missed by the visual model.
         for figure in base.figures:

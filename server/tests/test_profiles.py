@@ -20,6 +20,8 @@ def test_profile_can_be_created_listed_updated_and_deleted(client, profile_setti
         "grayscale": False,
         "preserve_script": False,
         "box_source_bold": False,
+        "source_bold_emphasis": None,
+        "source_underline_emphasis": "preserve",
         "heading_font_size": None,
         "page_layout": None,
         "max_exercises_per_page": None,
@@ -63,6 +65,8 @@ def test_profile_can_be_created_listed_updated_and_deleted(client, profile_setti
         ("grayscale", 1),
         ("preserve_script", "oui"),
         ("box_source_bold", "oui"),
+        ("source_bold_emphasis", "circle"),
+        ("source_underline_emphasis", None),
     ],
 )
 def test_profile_rejects_invalid_settings(client, profile_settings, field, value):

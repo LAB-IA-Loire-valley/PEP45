@@ -53,7 +53,7 @@ Le dossier local `.worktrees/recette-typo-ocr`, lorsqu’il est préparé, réun
 | --- | --- | --- |
 | OCR du manuel entier | `storage/recette-ocr/manuel-40-pages.pdf` | Laisser les pages vides. Une seule tâche traite le fichier entier et conserve la page blanche 20. |
 | Typographie avancée #19 | `storage/recette-web/typographie-avancee.docx` | Activer capitales, texte gris, +2 pt et préservation du script. Contrôler les capitales, le gris, l’espacement et la police Cursive standard dans le Word. |
-| Première mise en évidence #24 et #27 | `storage/recette-web/encadrement-pedagogique.docx` | Activer le gras global et l’encadrement du gras d’origine. Seuls « chat » et « chien » sont encadrés. La consigne les désigne comme « mots encadrés ». |
+| Mise en évidence #24 et #27 | `storage/recette-web/encadrement-pedagogique.docx` | Activer le gras global et choisir **Encadrer** pour le gras d’origine. Seuls « chat » et « chien » sont encadrés. La consigne les désigne comme « mots encadrés ». |
 | Structure et figure isolée #16 et #26 | `storage/recette-web/figure-source.pdf` | Le triangle bleu s’affiche dans le Word entre « Observe le dessin. » et « Combien de sommets ? ». La question est éditable. |
 | Éditeur de profil par sections #12 | Atelier, **Créer un profil** | Renseigner un nom et un auteur. Changer la police et la taille dans Lisibilité et vérifier l’aperçu. Enregistrer et rouvrir le profil. Modifier ensuite le gras dans les réglages ponctuels et vérifier le retour aux valeurs enregistrées. |
 

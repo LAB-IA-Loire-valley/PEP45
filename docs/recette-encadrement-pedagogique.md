@@ -1,13 +1,17 @@
-# Encadrer le gras d’un exercice
+# Adapter les repères pédagogiques et les consignes
 
-Ce premier cas reprend l’exemple de Michel associé aux issues #24 et #27. Le profil cible une consigne du type « Recopie les mots en gras » suivie directement d’un paragraphe Word contenant un mélange de mots en gras et en texte ordinaire.
+La priorité 1 couvre le gras et le soulignement d’origine pour les issues #24 et #27. Les deux réglages de profil fonctionnent indépendamment. Les anciens profils qui activent l’encadrement du gras conservent ce réglage.
 
-## Essayer depuis l’atelier
+## Recette DOCX et PDF
 
 1. Depuis `server/`, exécuter `uv run --locked alembic upgrade head`, puis redémarrer l’API et le worker. Ouvrir l’atelier en suivant le [parcours web](parcours-web.md).
-2. Créer un profil ou l’ajuster pour une adaptation. Cocher **Encadrer les mots en gras d’origine** et **Mettre en gras**.
-3. Déposer le fichier de recette local `storage/recette-web/encadrement-pedagogique.docx` s’il a été préparé. Pour le recréer dans Word, saisir « Recopie les mots en gras. » dans un premier paragraphe, puis « Le chat et le chien dorment. » dans le paragraphe suivant. Mettre uniquement **chat** et **chien** en gras à la source.
-4. Lancer l’adaptation et ouvrir le Word téléchargé. Vérifier que la consigne dit « Recopie les mots encadrés. », que tout le texte est en gras et que seuls **chat** et **chien** sont encadrés.
-5. Pour vérifier le contrôle de relecture, adapter un DOCX dont le paragraphe de support est entièrement en gras. La consigne conserve « mots en gras » et Word affiche un commentaire PEP45 demandant une vérification.
+2. Créer un DOCX avec « Recopie les mots en gras. » puis « Le chat et le chien dorment. » dans le paragraphe suivant. Mettre uniquement **chat** en gras. Ajouter « Entoure les mots soulignés. » puis « Le lapin et le renard courent. » dans le paragraphe suivant. Souligner uniquement « renard ».
+3. Activer **Mettre en gras**. Dans **Repères de l’exercice**, choisir **Encadrer** pour **Gras d’origine** et **Surligner en noir** pour **Soulignement d’origine**. Adapter le fichier, puis vérifier qu’il indique « Recopie les mots encadrés. » et « Entoure les mots surlignés en noir. ». Tout le texte est en gras. Seul « chat » est encadré. Seul « renard » apparaît en blanc sur fond noir.
+4. Essayer aussi le rendu **Souligner**. Pour le parcours PDF source, exporter le DOCX d’origine en PDF, l’importer et répéter la vérification dans le Word et l’aperçu PDF. Régénérer les repères depuis les réglages de l’éditeur et valider le PDF final.
+5. Pour contrôler le signalement, préparer une consigne sur le gras suivie d’un paragraphe entièrement en gras. Préparer aussi un exercice qui distingue des mots en gras et d’autres soulignés, puis choisir le même rendu pour les deux. Vérifier que les références de la consigne sont conservées et que le passage est signalé par un commentaire dans Word et par une alerte de page pour les imports PDF.
 
-Le moteur retrouve le gras directement appliqué aux mots et le gras des styles de caractères. La première règle couvre les consignes reconnues qui disent « mots en gras » ou « mots écrits en gras » avec le texte ciblé dans le paragraphe Word suivant. Les références pour lesquelles le moteur ne peut pas identifier les mots restent à relire dans les commentaires Word. Cela inclut les références trouvées après reconstruction d’un PDF, où le gras source ne remonte pas dans le texte extrait.
+## Recette sur scan
+
+Utiliser une image nette avec la consigne puis les mots sur une ligne séparée. Tester d’abord un seul mot en gras parmi plusieurs mots ordinaires et un soulignement court sous un mot. Refaire le test sur une capture moins nette ou une mise en forme uniforme. Quand le contraste est insuffisant, le passage demande une relecture. Le gras du PDF natif s’appuie sur la police et le soulignement sur la position du tracé. Sur un scan, l’épaisseur visible des lettres et le trait sous le mot servent d’indices.
+
+La mise à jour automatique couvre des formulations explicites, par exemple « les mots en gras » et « les lettres soulignées », lorsque le support est identifiable dans le paragraphe suivant. Les associations à établir sur plusieurs blocs, les résultats OCR incertains et les repères qui deviendraient indiscernables doivent être contrôlés. Les anciennes adaptations PDF dont la structure enregistrée ne contient pas les repères doivent être réimportées pour les détecter. La page Michel du corpus teste des références aux couleurs, traitées dans le lot sur le codage couleur source.

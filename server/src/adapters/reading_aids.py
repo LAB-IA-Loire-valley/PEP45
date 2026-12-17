@@ -327,7 +327,10 @@ def _apply_group(
         source = original.text
         end = offset + len(source)
         protected = (
-            bool(original._r.xpath("./w:rPr/w:bdr"))
+            bool(original._r.xpath('./w:rPr/w:bdr | ./w:rPr/w:shd[@w:fill="000000"]'))
+            or original.underline is True
+            and "underline"
+            in (settings.bold_emphasis, settings.source_underline_emphasis)
             or aids.preserve_source
             and (
                 original.font.color.type is not None

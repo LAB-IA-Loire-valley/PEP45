@@ -298,6 +298,8 @@ it("creates and selects a profile directly from an empty workspace", async () =>
     grayscale: true,
     preserve_script: true,
     box_source_bold: true,
+    source_bold_emphasis: "box" as const,
+    source_underline_emphasis: "black_highlight" as const,
     heading_font_size: 26,
     page_layout: "landscape" as const,
     max_exercises_per_page: 2,
@@ -328,7 +330,11 @@ it("creates and selects a profile directly from an empty workspace", async () =>
   await user.click(screen.getByLabelText(/afficher en capitales/i));
   await user.click(screen.getByLabelText(/texte en nuances de gris/i));
   await user.click(screen.getByLabelText(/conserver l’écriture script/i));
-  await user.click(screen.getByLabelText(/encadrer les mots en gras/i));
+  await user.selectOptions(screen.getByLabelText("Gras d’origine"), "box");
+  await user.selectOptions(
+    screen.getByLabelText("Soulignement d’origine"),
+    "black_highlight",
+  );
   await user.click(screen.getByRole("radio", { name: /^A4 paysage/ }));
   await user.click(screen.getByRole("radio", { name: "2" }));
   const sample = screen.getByText("Lis la consigne puis complète la phrase.");
@@ -344,6 +350,9 @@ it("creates and selects a profile directly from an empty workspace", async () =>
   expect(api.createProfile).toHaveBeenCalledWith(settings);
   expect(screen.getByText(/interlettrage 5 pt/i)).toBeTruthy();
   expect(screen.getByText(/encadrement du gras d’origine/i)).toBeTruthy();
+  expect(
+    screen.getByText(/surlignage noir du soulignement d’origine/i),
+  ).toBeTruthy();
   expect(
     (screen.getByLabelText(/profil d’adaptation/i) as HTMLSelectElement).value,
   ).toBe(id);
@@ -425,7 +434,7 @@ it("applies temporary settings to the job without saving the profile", async () 
   await user.click(screen.getByRole("radio", { name: "3" }));
   await user.click(screen.getByLabelText(/afficher en capitales/i));
   await user.click(screen.getByLabelText(/texte en nuances de gris/i));
-  await user.click(screen.getByLabelText(/encadrer les mots en gras/i));
+  await user.selectOptions(screen.getByLabelText("Gras d’origine"), "box");
   await user.click(
     screen.getByRole("button", { name: /appliquer à ce document/i }),
   );
@@ -449,6 +458,7 @@ it("applies temporary settings to the job without saving the profile", async () 
         max_exercises_per_page: 3,
         grayscale: true,
         box_source_bold: true,
+        source_bold_emphasis: "box",
       },
     }),
   );
