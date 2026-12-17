@@ -49,6 +49,8 @@ profiles_table = Table(
     Column("heading_font_size", Integer()),
     Column("page_layout", String(20)),
     Column("max_exercises_per_page", Integer()),
+    Column("fit_tables", Boolean(), nullable=False, server_default=false()),
+    Column("table_border_width", Float()),
     Column("reading_aids", JSON(none_as_null=True)),
     Column("transcriber_note", Text()),
     Column("black_title_banner", Boolean(), nullable=False, server_default=false()),

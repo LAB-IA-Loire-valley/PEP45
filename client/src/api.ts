@@ -33,6 +33,8 @@ export interface AdaptationSettings {
   transcriber_note?: string | null;
   page_layout?: PageLayout | null;
   max_exercises_per_page?: number | null;
+  fit_tables?: boolean;
+  table_border_width?: number | null;
   font: string;
   font_size: number;
   line_spacing: number;

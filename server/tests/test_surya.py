@@ -51,6 +51,7 @@ def test_surya_turns_html_tables_into_cells_and_preserves_a_formula_crop():
     table, formula, picture = result.paragraphs
     assert isinstance(table, OcrTable)
     assert table.merges == ((0, 0, 0, 1),)
+    assert table.header_rows == 1
     assert table.cells[1][1][0].text == "9 cm"
     assert isinstance(formula, SourceFigure) and formula.kind == "formula"
     assert formula.box.top == 120

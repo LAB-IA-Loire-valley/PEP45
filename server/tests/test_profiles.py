@@ -25,6 +25,8 @@ def test_profile_can_be_created_listed_updated_and_deleted(client, profile_setti
         "heading_font_size": None,
         "page_layout": None,
         "max_exercises_per_page": None,
+        "fit_tables": False,
+        "table_border_width": None,
         "reading_aids": None,
         "transcriber_note": None,
         "black_title_banner": False,
@@ -67,6 +69,10 @@ def test_profile_can_be_created_listed_updated_and_deleted(client, profile_setti
         ("box_source_bold", "oui"),
         ("source_bold_emphasis", "circle"),
         ("source_underline_emphasis", None),
+        ("fit_tables", "oui"),
+        ("table_border_width", True),
+        ("table_border_width", 0.75),
+        ("table_border_width", 3),
     ],
 )
 def test_profile_rejects_invalid_settings(client, profile_settings, field, value):

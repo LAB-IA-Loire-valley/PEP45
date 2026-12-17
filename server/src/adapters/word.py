@@ -13,6 +13,7 @@ from docx.oxml.ns import qn
 from docx.oxml.text.font import CT_RPr
 from docx.parts.hdrftr import FooterPart, HeaderPart
 from docx.shared import Emu, Mm, Pt, RGBColor
+from docx.table import Table
 from docx.text.hyperlink import Hyperlink
 from docx.text.paragraph import Paragraph
 from docx.text.run import Run
@@ -21,7 +22,7 @@ from lxml.etree import XMLSyntaxError
 from src.adapters.reading_aids import ReadingAnalysisUnavailable, apply_reading_aids
 from src.adapters.word_arcs import clear_arc_marks
 from src.adapters.word_colors import apply_grayscale_text
-from src.adapters.word_emphasis import adapt_source_emphasis
+from src.adapters.word_emphasis import REVIEW_EMPHASIS, adapt_source_emphasis
 from src.adapters.word_layout import (
     apply_page_layout,
     content_width,
@@ -29,6 +30,7 @@ from src.adapters.word_layout import (
     fit_native_content,
     limit_native_exercises,
 )
+from src.adapters.word_tables import REVIEW_TABLE, adapt_native_tables, adapt_table
 from src.domain.ocr import OcrPage, OcrParagraph, OcrTable, OcrWord, SourceFigure
 from src.domain.profiles import ProfileSettings
 
@@ -91,20 +93,23 @@ class WordFormatter:
     ) -> bytes:
         _apply_transcriber_note(document, None)
         apply_page_layout(document, settings.page_layout)
-        if settings.page_layout is not None:
-            fit_native_content(document)
         if settings.max_exercises_per_page is not None:
             limit_native_exercises(document, settings.max_exercises_per_page)
         if settings.replaces_source_emphasis or settings.bold:
             adapt_source_emphasis(document, settings)
-        return self._apply_styles(document, settings)
+        self._apply_typography(document, settings)
+        if settings.fit_tables or settings.table_border_width is not None:
+            adapt_native_tables(document, settings)
+        if settings.page_layout is not None:
+            fit_native_content(document, resize_tables=not settings.fit_tables)
+        return self._save_document(document, settings)
 
     def format_text_pages(
         self,
         pages: Iterable[tuple[str, ...] | OcrPage],
         settings: ProfileSettings,
         *,
-        on_emphasis_review: Callable[[int], None] | None = None,
+        on_review: Callable[[int, str], None] | None = None,
     ) -> bytes:
         document = Document()
         section = document.sections[0]
@@ -117,8 +122,12 @@ class WordFormatter:
         apply_page_layout(document, settings.page_layout)
         paginated = False
         check_emphasis = settings.replaces_source_emphasis or settings.bold
+        tables = []
         for page_index, lines in enumerate(pages):
             previous = document.element.body.sectPr.getprevious()
+            source_number = (
+                lines.number if isinstance(lines, OcrPage) else page_index + 1
+            )
             if isinstance(lines, OcrPage):
                 paginated = paginated or bool(
                     lines.exercises
@@ -140,13 +149,13 @@ class WordFormatter:
                     footer._p.append(field)
                     section.bottom_margin = Mm(23)
                 if lines.paragraphs is not None:
-                    _append_structured_page(
+                    page_tables = _append_structured_page(
                         document,
                         lines,
+                        settings,
                         new_page=page_index > 0 and not paginated,
-                        black_title_banner=settings.black_title_banner,
-                        maximum=settings.max_exercises_per_page,
                     )
+                    tables.extend((source_number, table) for table in page_tables)
                 else:
                     _append_ocr_content(
                         document,
@@ -174,14 +183,17 @@ class WordFormatter:
                 needs_review = adapt_source_emphasis(
                     document, settings, elements=elements, native_word=False
                 )
-                if needs_review and on_emphasis_review is not None:
-                    on_emphasis_review(
-                        lines.number if isinstance(lines, OcrPage) else page_index + 1
-                    )
-        return self._apply_styles(document, settings)
+                if needs_review and on_review is not None:
+                    on_review(source_number, REVIEW_EMPHASIS)
+        self._apply_typography(document, settings)
+        for number, table in tables:
+            needs_review = adapt_table(table, section, settings, document)
+            if needs_review and on_review is not None:
+                on_review(number, REVIEW_TABLE)
+        return self._save_document(document, settings)
 
     @staticmethod
-    def _apply_styles(document: WordDocument, settings: ProfileSettings) -> bytes:
+    def _apply_typography(document: WordDocument, settings: ProfileSettings) -> None:
         clear_arc_marks(document)
         _apply_transcriber_note(document, settings.transcriber_note)
         parts = [document.part]
@@ -227,6 +239,9 @@ class WordFormatter:
 
         if settings.grayscale:
             apply_grayscale_text(document, [part.element for part in parts])
+
+    @staticmethod
+    def _save_document(document: WordDocument, settings: ProfileSettings) -> bytes:
         try:
             apply_reading_aids(
                 document,
@@ -267,11 +282,13 @@ SECTION_STYLE = "Rubrique d’adaptation"
 def _append_structured_page(
     document: WordDocument,
     page: OcrPage,
+    settings: ProfileSettings,
     *,
     new_page: bool,
-    black_title_banner: bool,
-    maximum: int | None = None,
-) -> None:
+) -> list[Table]:
+    maximum = settings.max_exercises_per_page
+    black_title_banner = settings.black_title_banner
+    tables = []
     if TITLE_STYLE not in document.styles:
         title = document.styles.add_style(TITLE_STYLE, WD_STYLE_TYPE.PARAGRAPH)
         title.base_style = document.styles["Heading 1"]
@@ -303,7 +320,7 @@ def _append_structured_page(
         if isinstance(content, OcrTable):
             if force_break:
                 document.add_paragraph().paragraph_format.page_break_before = True
-            _append_table(document, content)
+            tables.append(_append_table(document, content))
             previous = None
             continue
         if isinstance(content, SourceFigure):
@@ -360,9 +377,10 @@ def _append_structured_page(
             for run in paragraph.runs:
                 run.bold = True
                 run.font.all_caps = True
+    return tables
 
 
-def _append_table(document: WordDocument, source: OcrTable) -> None:
+def _append_table(document: WordDocument, source: OcrTable) -> Table:
     table = document.add_table(rows=len(source.cells), cols=len(source.column_widths))
     table.style = "Table Grid"
     table.autofit = False
@@ -373,8 +391,11 @@ def _append_table(document: WordDocument, source: OcrTable) -> None:
         column.width = Emu(round(width * source_width / total))
         for cell in column.cells:
             cell.width = column.width
-    for row, original in zip(table.rows, source.cells, strict=True):
-        row._tr.get_or_add_trPr().append(OxmlElement("w:cantSplit"))
+    for index, (row, original) in enumerate(zip(table.rows, source.cells, strict=True)):
+        properties = row._tr.get_or_add_trPr()
+        properties.append(OxmlElement("w:cantSplit"))
+        if index < source.header_rows < len(source.cells):
+            properties.append(OxmlElement("w:tblHeader"))
         for cell, words in zip(row.cells, original, strict=True):
             line: list[OcrWord] = []
             paragraph = cell.paragraphs[0]
@@ -392,6 +413,7 @@ def _append_table(document: WordDocument, source: OcrTable) -> None:
             _append_words(paragraph, tuple(line))
     for top, left, bottom, right in source.merges:
         table.cell(top, left).merge(table.cell(bottom, right))
+    return table
 
 
 def _append_words(paragraph: Paragraph, words: tuple[OcrWord, ...]) -> None:

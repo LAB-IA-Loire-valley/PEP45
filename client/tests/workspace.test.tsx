@@ -303,6 +303,8 @@ it("creates and selects a profile directly from an empty workspace", async () =>
     heading_font_size: 26,
     page_layout: "landscape" as const,
     max_exercises_per_page: 2,
+    fit_tables: true,
+    table_border_width: 1.5,
   };
   vi.mocked(api.listProfiles).mockResolvedValue([]);
   vi.mocked(api.createProfile).mockResolvedValue(saved);
@@ -337,6 +339,11 @@ it("creates and selects a profile directly from an empty workspace", async () =>
   );
   await user.click(screen.getByRole("radio", { name: /^A4 paysage/ }));
   await user.click(screen.getByRole("radio", { name: "2" }));
+  await user.click(screen.getByLabelText("Adapter les tableaux à la largeur"));
+  await user.selectOptions(
+    screen.getByLabelText("Contour des tableaux"),
+    "1.5",
+  );
   const sample = screen.getByText("Lis la consigne puis complète la phrase.");
   expect(sample.style.fontFamily).toContain(profile.font);
   expect(sample.style.fontSize).toBe("22pt");
@@ -432,6 +439,8 @@ it("applies temporary settings to the job without saving the profile", async () 
   await user.click(screen.getByRole("radio", { name: "0 pt" }));
   await user.click(screen.getByRole("radio", { name: /Double A5/ }));
   await user.click(screen.getByRole("radio", { name: "3" }));
+  await user.click(screen.getByLabelText("Adapter les tableaux à la largeur"));
+  await user.selectOptions(screen.getByLabelText("Contour des tableaux"), "2");
   await user.click(screen.getByLabelText(/afficher en capitales/i));
   await user.click(screen.getByLabelText(/texte en nuances de gris/i));
   await user.selectOptions(screen.getByLabelText("Gras d’origine"), "box");
@@ -456,6 +465,8 @@ it("applies temporary settings to the job without saving the profile", async () 
         letter_spacing: 0,
         page_layout: "double_a5",
         max_exercises_per_page: 3,
+        fit_tables: true,
+        table_border_width: 2,
         grayscale: true,
         box_source_bold: true,
         source_bold_emphasis: "box",

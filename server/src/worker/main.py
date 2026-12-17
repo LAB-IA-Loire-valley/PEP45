@@ -93,9 +93,18 @@ def process_next_job(
     review = Review(files.result_path(claim.id, claim.claim_id))
     processed = []
     review_pages: list[int] = []
-    emphasis_reviews: list[int] = []
+    format_alerts: dict[str, list[str]] = {}
     simplify = claim.profile.simplify_instructions
     detect_emphasis = claim.profile.replaces_source_emphasis
+    positioned = (
+        simplify
+        or detect_emphasis
+        or claim.profile.fit_tables
+        or claim.profile.table_border_width is not None
+    )
+
+    def report_review(number: int, message: str) -> None:
+        format_alerts.setdefault(str(number), []).append(message)
 
     def track_pages(
         pages: Iterator[tuple[str, ...] | OcrPage],
@@ -143,7 +152,7 @@ def process_next_job(
                         review_page=traced(review_pdf_page, "vision"),
                         review_layout=traced(review_pdf_layout, "vision"),
                         read_surya=traced(read_surya, "ocr"),
-                        positioned=simplify or detect_emphasis,
+                        positioned=positioned,
                         detect_emphasis=True,
                         report_stage=progress,
                     ) as recognize,
@@ -155,13 +164,13 @@ def process_next_job(
                         recognize_emphasis=lambda number: report_page(
                             number, force_positioned=True
                         ),
-                        positioned=simplify or detect_emphasis,
+                        positioned=positioned,
                         detect_columns=read_surya is not None,
                     )
                     output = formatter.format_text_pages(
                         track_pages(pages),
                         claim.profile,
-                        on_emphasis_review=emphasis_reviews.append,
+                        on_review=report_review,
                     )
             elif claim.source_format is SourceFormat.XML:
                 output = formatter.format_document(
@@ -174,13 +183,12 @@ def process_next_job(
             if processed:
                 progress("preview")
                 review_pages = list(
-                    review.start(
-                        processed, claim.profile, emphasis_reviews=emphasis_reviews
-                    )
+                    review.start(processed, claim.profile, format_alerts=format_alerts)
                 )
             else:
                 aids = claim.profile.reading_aids
                 progress("preview")
+                table_alerts: dict[int, list[str]] = {}
                 render_document(
                     review.original,
                     claim.profile.font,
@@ -188,7 +196,13 @@ def process_next_job(
                     lines=aids.lines if aids else None,
                     double_a5=claim.profile.page_layout == "double_a5",
                     grayscale=claim.profile.grayscale,
+                    **(
+                        {"table_alerts": table_alerts}
+                        if claim.profile.fit_tables
+                        else {}
+                    ),
                 )
+                review_pages = sorted(table_alerts)
         except (InvalidDocument, DocumentTooLarge, OcrError) as error:
             queue.finish(claim, error=str(error))
         except Exception as error:

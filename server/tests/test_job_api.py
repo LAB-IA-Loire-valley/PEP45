@@ -16,7 +16,7 @@ from src.adapters.database import build_engine
 from src.adapters.jobs import jobs
 from src.api.main import create_app
 from src.domain.jobs import SourceFormat
-from src.domain.ocr import OcrPage, OcrParagraph, OcrWord
+from src.domain.ocr import OcrPage, OcrParagraph, OcrTable, OcrWord
 from src.worker.main import process_next_job
 
 
@@ -96,6 +96,74 @@ def _docx() -> bytes:
     output = BytesIO()
     document.save(output)
     return output.getvalue()
+
+
+def test_review_signals_an_ambiguous_table_after_regeneration(
+    job_app, profile_settings, monkeypatch
+):
+    source = build_pdf(b"40 300 m 80 300 l S")
+    table = OcrTable(
+        cells=tuple(
+            tuple((OcrWord(word, False),) for word in row)
+            for row in (
+                ("éléphant", "rhinocéros", "papillon", "hippopotame", "léopard"),
+                ("jardiner", "travailler", "construire", "dessiner", "comprendre"),
+            )
+        ),
+        column_widths=(1, 1, 1, 1, 1),
+    )
+    monkeypatch.setattr(
+        "src.adapters.ocr.recognize_pdf_page",
+        lambda _pdf, number, **_: OcrPage(number, (), paragraphs=(table,)),
+    )
+    monkeypatch.setattr(
+        "src.adapters.review.render_document", lambda *a, **k: ([""], None)
+    )
+    with TestClient(job_app) as client:
+        profile = client.post(
+            "/profiles",
+            json={
+                **profile_settings,
+                "font_size": 24,
+                "page_layout": "double_a5",
+                "fit_tables": False,
+            },
+        )
+        assert profile.status_code == 201
+        job = client.post(
+            "/adaptations/jobs",
+            data={"profile_id": profile.json()["id"]},
+            files={"document": ("tableau.pdf", source)},
+        )
+        url = job.headers["Location"]
+        assert process_next_job(job_app.state.jobs, job_app.state.job_files)
+        before = client.get(f"{url}/review/1").json()
+        assert not before["alerts"]
+        after = client.put(
+            f"{url}/review/1",
+            json={
+                "revision": before["revision"],
+                "validate": False,
+                "edits": {},
+                "settings": {"fit_tables": True},
+            },
+        )
+        assert after.status_code == 200
+        assert any("Tableau" in alert for alert in after.json()["alerts"])
+        docx = Document(BytesIO(client.get(f"{url}/result").content))
+        assert len(docx.tables) == 1
+        assert "hippopotame" in docx.tables[0].cell(0, 3).text
+        restored = client.put(
+            f"{url}/review/1",
+            json={
+                "revision": after.json()["revision"],
+                "validate": False,
+                "edits": {},
+                "settings": {"fit_tables": False},
+            },
+        )
+        assert restored.status_code == 200
+        assert not restored.json()["alerts"]
 
 
 def test_job_api_queues_tracks_and_downloads_a_docx(job_app, profile_settings):

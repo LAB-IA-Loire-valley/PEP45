@@ -62,6 +62,7 @@ class OcrTable:
     column_widths: tuple[int, ...]
     box: SourceBox | None = None
     merges: tuple[tuple[int, int, int, int], ...] = ()
+    header_rows: int = 0
 
 
 @dataclass(frozen=True)
