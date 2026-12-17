@@ -13,8 +13,10 @@ from tempfile import TemporaryDirectory
 from threading import Lock
 from uuid import uuid4
 
+from docx import Document
 from pydantic import TypeAdapter
 from pypdf import PdfReader
+from pypdf.errors import PdfReadError
 from pypdfium2 import PdfDocument
 
 from src.adapters.job_files import JobFiles
@@ -25,6 +27,11 @@ from src.adapters.reading_aids import unresolved_words
 from src.adapters.word import InvalidDocument, WordFormatter
 from src.adapters.word_arcs import document_for_arc_render
 from src.adapters.word_emphasis import REVIEW_EMPHASIS
+from src.adapters.word_exercises import (
+    allow_question_breaks,
+    read_marks,
+    rendered_units,
+)
 from src.domain.ocr import OcrPage, OcrParagraph, OcrWord, SourceFigure
 from src.domain.profiles import Profile
 from src.domain.reading import LineMarking
@@ -47,6 +54,59 @@ def split_exercise(text, rendered):
     )
 
 
+def _convert_word(path, work, converter, *, arcs, inspect_tables, exercise_marks):
+    work.mkdir()
+    document, markers = document_for_arc_render(path) if arcs else (None, {})
+    words = ()
+    warning = ""
+    if inspect_tables:
+        table_document, words, incomplete = document_for_table_review(
+            BytesIO(document) if document is not None else path
+        )
+        document = table_document or document
+        if incomplete:
+            warning = "Certaines cellules demandent un contrôle visuel."
+    source = path
+    if document is not None:
+        source = work / "apercu.docx"
+        source.write_bytes(document)
+    subprocess.run(
+        [
+            converter,
+            "-env:UserInstallation=" + (work / "office").as_uri(),
+            "--headless",
+            "--convert-to",
+            'pdf:writer_pdf_Export:{"ExportBookmarksToPDFDestination":{"type":"boolean","value":"true"}}'
+            if words or exercise_marks
+            else "pdf",
+            "--outdir",
+            str(work),
+            str(source),
+        ],
+        check=True,
+        timeout=180,
+        capture_output=True,
+    )
+    return work / source.with_suffix(".pdf").name, markers, words, warning
+
+
+def _exercise_alerts(exercises, units, alerts):
+    for exercise in exercises:
+        issues = alerts.setdefault(exercise.source, [])
+        name = f"Exercice {exercise.label}"
+        if any(
+            start not in units or end not in units for start, end in exercise.segments
+        ):
+            issue = (
+                f"{name} · vérifier que l’énoncé et son support sont sur la même page."
+            )
+        elif any(units[start] != units[end] for start, end in exercise.segments):
+            issue = f"{name} · un bloc de l’exercice déborde. Vérifier la coupure ou choisir un format plus grand."
+        else:
+            continue
+        issues.append(issue)
+
+
 def render_document(
     path: Path,
     font: str,
@@ -56,6 +116,7 @@ def render_document(
     double_a5: bool = False,
     grayscale: bool = False,
     table_alerts: dict[int, list[str]] | None = None,
+    exercise_alerts: dict[int, list[str]] | None = None,
 ):
     converter = shutil.which("libreoffice")
     if not converter:
@@ -63,38 +124,55 @@ def render_document(
     try:
         with TemporaryDirectory() as folder:
             work = Path(folder)
-            document, markers = document_for_arc_render(path) if arcs else (None, {})
-            words = ()
-            warning = ""
-            if table_alerts is not None:
-                table_document, words, incomplete = document_for_table_review(
-                    BytesIO(document) if document is not None else path
-                )
-                document = table_document or document
-                if incomplete:
-                    warning = "Certaines cellules demandent un contrôle visuel."
-            source = path
-            if document is not None:
-                source = work / "apercu.docx"
-                source.write_bytes(document)
-            subprocess.run(
-                [
-                    converter,
-                    "-env:UserInstallation=" + (work / "office").as_uri(),
-                    "--headless",
-                    "--convert-to",
-                    'pdf:writer_pdf_Export:{"ExportBookmarksToPDFDestination":{"type":"boolean","value":"true"}}'
-                    if words
-                    else "pdf",
-                    "--outdir",
-                    folder,
-                    str(source),
-                ],
-                check=True,
-                timeout=180,
-                capture_output=True,
+            document = Document(path) if exercise_alerts is not None else None
+            exercises = read_marks(document) if document is not None else ()
+            variant = None
+            rendered, markers, words, warning = _convert_word(
+                path,
+                work / "initial",
+                converter,
+                arcs=arcs,
+                inspect_tables=table_alerts is not None,
+                exercise_marks=bool(exercises),
             )
-            rendered = work / source.with_suffix(".pdf").name
+            if exercises:
+                units = rendered_units(rendered, double_a5=double_a5)
+                split = tuple(
+                    exercise
+                    for exercise in exercises
+                    if len(exercise.segments) > 1
+                    and exercise.segments[0][0] in units
+                    and exercise.segments[-1][1] in units
+                    and units.get(exercise.segments[0][0])
+                    != units.get(exercise.segments[-1][1])
+                )
+                if split:
+                    try:
+                        allow_question_breaks(document, split)
+                        candidate = work / "pagination.docx"
+                        document.save(candidate)
+                        result = _convert_word(
+                            candidate,
+                            work / "questions",
+                            converter,
+                            arcs=arcs,
+                            inspect_tables=table_alerts is not None,
+                            exercise_marks=True,
+                        )
+                        updated_units = rendered_units(result[0], double_a5=double_a5)
+                        rendered, markers, words, warning = result
+                        units, variant = updated_units, candidate
+                    except (
+                        OSError,
+                        ValueError,
+                        PdfReadError,
+                        subprocess.SubprocessError,
+                    ) as error:
+                        logger.warning(
+                            "Recomposition des exercices indisponible (%s).",
+                            type(error).__name__,
+                        )
+                _exercise_alerts(exercises, units, exercise_alerts)
             if words and table_alerts is not None:
                 try:
                     table_alerts.update(check_table_render(rendered, words))
@@ -131,6 +209,8 @@ def render_document(
             with PdfReader(rendered) as pdf:
                 pages = [p.extract_text() for p in pdf.pages]
             JobFiles._write(path.with_suffix(".pdf"), rendered.read_bytes())
+            if variant is not None:
+                JobFiles._write(path, variant.read_bytes())
         if shutil.which("fc-match"):
             actual = subprocess.check_output(
                 ["fc-match", "-f", "%{family}", font], text=True, timeout=5
@@ -291,6 +371,7 @@ class Review:
     def inspect(self, state, profile):
         aids = profile.reading_aids
         table_alerts: dict[int, list[str]] = {}
+        exercise_alerts: dict[int, list[str]] = {}
         rendered, warning = render_document(
             self.result(state),
             profile.font,
@@ -298,6 +379,7 @@ class Review:
             lines=aids.lines if aids else None,
             double_a5=profile.page_layout == "double_a5",
             grayscale=profile.grayscale,
+            exercise_alerts=exercise_alerts,
             **({"table_alerts": table_alerts} if profile.fit_tables else {}),
         )
         state.update(
@@ -311,6 +393,7 @@ class Review:
             if n in state.get("emphasis_reviews", ()):
                 issues.append(REVIEW_EMPHASIS)
             issues.extend(state.get("format_alerts", {}).get(str(n), ()))
+            issues.extend(exercise_alerts.get(n, ()))
             blocks = page.paragraphs or tuple(OcrParagraph(row) for row in page.lines)
             if any(
                 w.uncertain
@@ -368,7 +451,7 @@ class Review:
                     isinstance(b, SourceFigure) for b in group
                 ):
                     issues.append(f"{name} · vérifier le support de l’exercice.")
-                if matches:
+                if matches and n not in exercise_alerts:
                     parts = [rendered[m - 1] for m in matches]
                     body = [
                         re.sub(r"Manuel\s*\d+\s*•\s*Adaptation\s*\d+", "", t)

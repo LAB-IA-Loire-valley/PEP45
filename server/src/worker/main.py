@@ -24,6 +24,7 @@ from src.adapters.pdf_text import iter_pdf_pages
 from src.adapters.review import Review, render_document
 from src.adapters.surya_reader import SuryaPageReader
 from src.adapters.word import DocumentTooLarge, InvalidDocument, WordFormatter
+from src.adapters.word_layout import exercise_starts
 from src.domain.jobs import Claim, SourceFormat
 from src.domain.ocr import OcrError, OcrPage, OcrWord, PageReview, RasterReader
 
@@ -117,6 +118,7 @@ def process_next_job(
                 claim.profile.bold
                 or claim.profile.max_exercises_per_page is not None
                 or claim.profile.page_layout == "double_a5"
+                or exercise_starts(page)
             ):
                 page = OcrPage(number, tuple((OcrWord(line, False),) for line in page))
             if isinstance(page, OcrPage):
