@@ -23,6 +23,12 @@ from src.adapters.reading_aids import ReadingAnalysisUnavailable, apply_reading_
 from src.adapters.word_arcs import clear_arc_marks
 from src.adapters.word_colors import apply_grayscale_text
 from src.adapters.word_emphasis import REVIEW_EMPHASIS, adapt_source_emphasis
+from src.adapters.word_exercises import (
+    ExerciseLayout,
+    exercise_groups,
+    mark_exercises,
+    text_layout,
+)
 from src.adapters.word_layout import (
     apply_page_layout,
     content_width,
@@ -123,7 +129,9 @@ class WordFormatter:
         paginated = False
         check_emphasis = settings.replaces_source_emphasis or settings.bold
         tables = []
+        exercise_layouts = []
         for page_index, lines in enumerate(pages):
+            text_paragraphs = []
             previous = document.element.body.sectPr.getprevious()
             source_number = (
                 lines.number if isinstance(lines, OcrPage) else page_index + 1
@@ -153,11 +161,12 @@ class WordFormatter:
                         document,
                         lines,
                         settings,
+                        exercise_layouts,
                         new_page=page_index > 0 and not paginated,
                     )
                     tables.extend((source_number, table) for table in page_tables)
                 else:
-                    _append_ocr_content(
+                    text_paragraphs = _append_ocr_content(
                         document,
                         lines,
                         new_page=page_index > 0 and not paginated,
@@ -172,8 +181,13 @@ class WordFormatter:
                 )
                 for line_index, line in enumerate(lines):
                     paragraph = document.add_paragraph(line)
+                    text_paragraphs.append(paragraph)
                     if line_index in breaks or (page_index > 0 and line_index == 0):
                         paragraph.paragraph_format.page_break_before = True
+            if text_paragraphs and (
+                layout := text_layout(source_number, text_paragraphs)
+            ):
+                exercise_layouts.append(layout)
             if check_emphasis:
                 elements = (
                     previous.itersiblings()
@@ -186,10 +200,24 @@ class WordFormatter:
                 if needs_review and on_review is not None:
                     on_review(source_number, REVIEW_EMPHASIS)
         self._apply_typography(document, settings)
+        replacements = {}
         for number, table in tables:
+            previous, following = table._tbl.getprevious(), table._tbl.getnext()
             needs_review = adapt_table(table, section, settings, document)
+            if table._tbl.getparent() is None:
+                parts = []
+                part = (
+                    previous.getnext()
+                    if previous is not None
+                    else document.element.body[0]
+                )
+                while part is not following and part is not None:
+                    parts.append(part)
+                    part = part.getnext()
+                replacements[table._tbl] = parts
             if needs_review and on_review is not None:
                 on_review(number, REVIEW_TABLE)
+        mark_exercises(document, exercise_layouts, replacements)
         return self._save_document(document, settings)
 
     @staticmethod
@@ -283,6 +311,7 @@ def _append_structured_page(
     document: WordDocument,
     page: OcrPage,
     settings: ProfileSettings,
+    exercise_layouts: list[ExerciseLayout],
     *,
     new_page: bool,
 ) -> list[Table]:
@@ -299,14 +328,12 @@ def _append_structured_page(
         section.font.color.rgb = RGBColor.from_string("0070C0")
     styles = {"title": TITLE_STYLE, "section": SECTION_STYLE}
     previous = None
-    joined = {
-        i
-        for exercise in page.exercises
-        for i in range(exercise.start, exercise.end - 1)
-    }
+    groups = exercise_groups(page)
+    joined = {i for exercise in groups for i in range(exercise.begin, exercise.end - 1)}
     blocks = page.paragraphs or ()
-    detected = tuple(unit.start for unit in page.exercises)
+    detected = tuple(unit.begin for unit in groups)
     starts = set(detected)
+    elements = []
     if maximum is not None and not detected:
         detected = exercise_starts(
             " ".join(word.text for word in block.words)
@@ -314,13 +341,23 @@ def _append_structured_page(
             else ""
             for block in blocks
         )
-    breaks = set(detected[maximum::maximum]) if maximum is not None else set()
+    if maximum is not None:
+        breaks = set(detected[maximum::maximum])
+    else:
+        breaks = {
+            group.begin
+            for group in groups[1:]
+            if isinstance(blocks[group.start], OcrParagraph)
+            and blocks[group.start].role == "section"
+        }
     for index, content in enumerate(blocks):
         force_break = index in breaks or (index == 0 and new_page)
         if isinstance(content, OcrTable):
             if force_break:
                 document.add_paragraph().paragraph_format.page_break_before = True
-            tables.append(_append_table(document, content))
+            table = _append_table(document, content)
+            tables.append(table)
+            elements.append(table._tbl)
             previous = None
             continue
         if isinstance(content, SourceFigure):
@@ -348,22 +385,16 @@ def _append_structured_page(
                     paragraph.paragraph_format.space_after = margin
             paragraph.paragraph_format.keep_with_next = index in joined
             paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            elements.append(paragraph._p)
             previous = paragraph
             continue
         paragraph = document.add_paragraph(style=styles.get(content.role))
+        elements.append(paragraph._p)
         previous = paragraph
         if page.exercises:
             paragraph.paragraph_format.keep_together = True
             paragraph.paragraph_format.keep_with_next = index in joined
         if force_break:
-            paragraph.paragraph_format.page_break_before = True
-        if (
-            index in starts
-            and index
-            and content.role == "section"
-            and index != min(starts)
-            and maximum is None
-        ):
             paragraph.paragraph_format.page_break_before = True
         if content.role == "title":
             shading = OxmlElement("w:shd")
@@ -377,6 +408,8 @@ def _append_structured_page(
             for run in paragraph.runs:
                 run.bold = True
                 run.font.all_caps = True
+    if groups:
+        exercise_layouts.append(ExerciseLayout(page.number, blocks, elements, groups))
     return tables
 
 
@@ -433,12 +466,13 @@ def _append_words(paragraph: Paragraph, words: tuple[OcrWord, ...]) -> None:
 
 def _append_ocr_content(
     document: WordDocument, page: OcrPage, *, new_page: bool, maximum: int | None = None
-) -> None:
+) -> list[Paragraph]:
     figures = iter(
         sorted(page.figures, key=lambda figure: (figure.box.top, figure.box.left))
     )
     next_figure = next(figures, None)
     previous: Paragraph | None = None
+    paragraphs = []
 
     def add_paragraph() -> Paragraph:
         nonlocal previous
@@ -446,6 +480,7 @@ def _append_ocr_content(
         if previous is None and new_page:
             paragraph.paragraph_format.page_break_before = True
         previous = paragraph
+        paragraphs.append(paragraph)
         return paragraph
 
     def append_figure(figure: SourceFigure, *, followed_by_text: bool) -> None:
@@ -482,6 +517,7 @@ def _append_ocr_content(
         next_figure = next(figures, None)
     if previous is None:
         add_paragraph()
+    return paragraphs
 
 
 def _append_picture(

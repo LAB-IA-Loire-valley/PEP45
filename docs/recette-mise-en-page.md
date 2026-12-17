@@ -39,6 +39,15 @@ Le fichier synthétique `storage/recette-web/mise-en-page/exemples/mise-en-page.
 
 Les changements sont préparés en quatre lots distincts pour l’issue #28. Ils peuvent être appliqués dans l’ordre indiqué dans la table de recette. Les commits restent soumis à la validation prévue dans AGENTS.md.
 
+## Maintien des exercices sur une page
+
+1. Importer le PDF brut *Maths en CE2* de Florence et sélectionner la page physique 10, imprimée 131. Choisir **Double A5**, un corps de **24 pt** et un interligne de **1,5**. Lancer l’adaptation avec Surya et Qwen.
+2. Sur la première feuille adaptée, vérifier que « CHERCHONS ENSEMBLE » reste avec sa consigne et son illustration. Sur la deuxième feuille, vérifier que « JE M’ENTRAÎNE », l’énoncé de l’exercice 2, la figure d’Enzo et sa réponse restent dans la demi-page de gauche. Les sous-questions suivantes gardent chacune leur figure et leur réponse sur la demi-page où elles commencent.
+3. En **A3 paysage** au même corps, vérifier que le titre « JE M’ENTRAÎNE », l’énoncé et les quatre sous-questions tiennent sur la même page adaptée. Vérifier dans le Word téléchargé les mêmes regroupements. Le contrôle automatique porte sur le PDF paginé par LibreOffice. Le Word conserve les liens de pagination. Vérifier son aperçu avant impression si le moteur de rendu ou les polices diffèrent.
+4. Sur un PDF avec un exercice court qui commence en bas de page, vérifier que l’énoncé, la question et son tableau passent ensemble sur la page suivante. Si une seule sous-question et son support dépassent la hauteur d’une page, vérifier que l’atelier émet une alerte et essayer un format plus grand au même corps.
+
+La règle concerne les exercices que l’application reconnaît dans les PDF importés. La demi-page est l’unité de lecture du double A5. Le contrôle peut déclencher un second rendu pour autoriser des coupures entre des sous-questions reconnues. Les cas où la structure ou les coupures restent incertaines demandent une relecture. Le profil conserve sa taille de texte et son format.
+
 ## Résultats de la recette RTX du 15 décembre
 
 Les cinq formats ont été générés et rendus sur les dix sources complètes du corpus, soit 69 pages PDF et le Word de Pierre. Quatre Word de référence ont aussi été testés. Les contrôles comparent les dimensions dans le DOCX et dans le PDF de rendu, le nombre de colonnes Word, les textes des paragraphes et des cellules, et le nombre d’images entre formats. Les pages PDF utilisent la structure enregistrée des recettes précédentes quand elle est disponible. Les autres pages passent par PDFium et Surya, avec le secours OCR prévu par l’application. Un réglage commun en DejaVu Sans 18 points isole l’effet du format. La recette porte sur la mise en page, avec une relecture visuelle ciblée. Elle ne constitue pas une validation éditoriale de toutes les pages.
