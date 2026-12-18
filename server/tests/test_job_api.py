@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from docx import Document
+from docx.enum.section import WD_SECTION
 from docx.enum.text import WD_COLOR_INDEX
 from docx.oxml.ns import qn
 from fastapi.testclient import TestClient
@@ -496,18 +497,22 @@ def test_one_request_recognizes_every_page_of_a_scanned_document(
         assert job["status"] == "succeeded", job["error"]
         assert job["attempts"] == 1
         output = Document(BytesIO(client.get(job["result_url"]).content))
-        paragraphs = [p.text for p in output.paragraphs]
+        assert len(output.sections) == 11
+        paragraphs = [
+            p.text for p in output.paragraphs if not p._p.xpath("./w:pPr/w:sectPr")
+        ]
         assert paragraphs == ["Complète la phrase.", "Le chat dort."] * 9 + [
             "",
             "Complète la phrase.",
             "Le chat dort.",
         ]
-        page_starts = [
-            p.text
-            for p in output.paragraphs
-            if p.paragraph_format.page_break_before is True
-        ]
-        assert page_starts == ["Complète la phrase."] * 8 + ["", "Complète la phrase."]
+        assert all(
+            section.start_type == WD_SECTION.NEW_PAGE for section in output.sections[1:]
+        )
+        assert [
+            section.footer.paragraphs[0].text.split("  •")[0]
+            for section in output.sections
+        ] == [f"Source PDF {number}" for number in range(1, 12)]
         assert not output.inline_shapes
         client.delete(f"/profiles/{profile['id']}")
 
