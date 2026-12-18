@@ -41,6 +41,76 @@ def test_word_palette_preserves_text_punctuation_spaces_and_runs(profile_setting
     assert paragraph.runs[0].bold
 
 
+def test_reimport_recalculates_generated_colors_even_with_preservation_enabled(
+    profile_settings,
+):
+    source = Document()
+    paragraph = source.add_paragraph()
+    paragraph.add_run("Original").font.color.rgb = RGBColor.from_string("00AA00")
+    paragraph.add_run(" lecture")
+    raw = BytesIO()
+    source.save(raw)
+    formatter = WordFormatter()
+    first = ProfileSettings(
+        **profile_settings,
+        reading_aids={
+            "color_mode": "words",
+            "preserve_source": True,
+            "palette": ["AA0000"],
+        },
+    )
+    second = first.model_copy(
+        update={
+            "reading_aids": first.reading_aids.model_copy(
+                update={"palette": ["0000CC"]}
+            )
+        }
+    )
+    result = Document(
+        BytesIO(formatter.format(formatter.format(raw.getvalue(), first), second))
+    )
+    assert result.paragraphs[0].text == "Original lecture"
+    assert [
+        (r.text, str(r.font.color.rgb))
+        for r in result.paragraphs[0].runs
+        if r.font.color.rgb
+    ] == [
+        ("Original", "00AA00"),
+        ("lecture", "0000CC"),
+    ]
+
+
+def test_context_resolves_homographs_by_occurrence_without_guessing(monkeypatch):
+    from src.adapters import reading_aids
+    from src.domain.reading import ReadingAids
+
+    monkeypatch.setattr(reading_aids, "analyze_batch", lambda _: {})
+    aids = ReadingAids(
+        silent_color="777777",
+        phonemes=[{"sound": "ɑ̃", "color": "EE0000"}, {"sound": "s", "color": "0000EE"}],
+    )
+    text = "Les poules du couvent couvent. Des fils à coudre. Ses fils aînés. Les fils sont là."
+    result = reading_aids.preview_annotations(text, aids, False)
+    assert result["unresolved"] == ["fils"]
+    assert [
+        (part["text"], part["color"])
+        for group in result["words"]
+        for part in group["parts"]
+        if part["color"]
+    ] == [
+        ("en", "EE0000"),
+        ("t", "777777"),
+        ("ent", "777777"),
+        ("s", "777777"),
+        ("l", "777777"),
+        ("s", "0000EE"),
+    ]
+    assert reading_aids.unresolved_words("Les fils et le mot violent.", aids) == [
+        "fils",
+        "violent",
+    ]
+
+
 def test_syllables_phonemes_silent_letters_and_arcs_share_offsets(
     profile_settings, monkeypatch
 ):
@@ -278,7 +348,8 @@ def test_arcs_mark_the_exact_editable_range_in_double_a5(profile_settings, monke
                 and sibling.get(qn("w:id")) == identifier
             ):
                 break
-            parts.extend(sibling.xpath("./w:t/text()"))
+            if sibling.tag == qn("w:r"):
+                parts.extend(sibling.xpath("./w:t/text()"))
         spans.append("".join(parts))
     assert spans == ["pho", "to"]
     assert par.runs[0].text == "ph"

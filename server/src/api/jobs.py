@@ -269,6 +269,7 @@ def validate_pdf_result(job_id: UUID, request: Request) -> JobView:
                         lines=aids.lines if aids else None,
                         double_a5=job.profile.page_layout == "double_a5",
                         grayscale=job.profile.grayscale,
+                        preserve_source=bool(aids and aids.preserve_source),
                     )
             if not result.with_suffix(".pdf").is_file():
                 raise HTTPException(503, "Le PDF de cette adaptation est indisponible.")

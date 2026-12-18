@@ -12,10 +12,10 @@ from pathlib import Path
 from docx.enum.style import WD_STYLE_TYPE
 from docx.enum.text import WD_COLOR_INDEX
 from docx.oxml.ns import qn
-from docx.shared import RGBColor
 from docx.text.run import Run
 
 from src.adapters.word_arcs import arc_bookmark_ids, mark_arc
+from src.adapters.word_reading_ink import apply_generated_color
 
 _ANALYZER = Path(__file__).resolve().parents[2] / "reading-engine" / "analyze.mjs"
 _WORD = re.compile(r"(?<![\w])[^\W\d_]+(?:[’'-][^\W\d_]+)*(?![\w])")
@@ -139,6 +139,48 @@ def _anchorable(word):
     return word.isalpha() and _word_key(word) not in _AMBIGUOUS
 
 
+def _context_entry(text, match):
+    word = _word_key(match[0])
+    if word not in ("couvent", "fils"):
+        return None
+    before = _word_key(text[max(0, match.start() - 70) : match.start()])
+    after = _word_key(text[match.end() : match.end() + 55])
+    if word == "couvent":
+        if re.search(r"\b(?:du|au|un|ce|le)\s+$", before):
+            splits = (("k", "c"), ("u", "ou"), ("v", "v"), ("a~", "en"), ("#", "t"))
+        elif re.search(
+            r"\b(?:ils|elles|les poules(?: du couvent)?|les oiseaux)\s+$", before
+        ):
+            splits = (("k", "c"), ("u", "ou"), ("v", "v"), ("verb_3p", "ent"))
+        else:
+            return None
+        lengths = (3, 4)
+    else:
+        if re.match(
+            r"\s+(?:à (?:coudre|broder)|de (?:coton|laine|cuivre)|électriques|conducteurs)\b",
+            after,
+        ):
+            splits = (("f", "f"), ("i", "i"), ("l", "l"), ("#", "s"))
+        elif re.match(r"\s+(?:aînés?|cadets?|adoptifs?)\b", after):
+            splits = (("f", "f"), ("i", "i"), ("#", "l"), ("s", "s"))
+        else:
+            return None
+        lengths = (4,)
+    source = match[0]
+    position = 0
+    phonemes = []
+    for code, spelling in splits:
+        end = position + len(spelling)
+        phonemes.append([code, source[position:end]])
+        position = end
+    syllables = []
+    position = 0
+    for length in lengths:
+        syllables.append(source[position : position + length])
+        position += length
+    return {"syllables": syllables, "phonemes": phonemes}
+
+
 def _groups(paragraph):
     group = []
     for node in paragraph._p:
@@ -192,7 +234,9 @@ def unresolved_words(text, aids):
         return []
     return list(
         dict.fromkeys(
-            match[0] for match in _word_matches(text) if not _anchorable(match[0])
+            match[0]
+            for match in _word_matches(text)
+            if not _anchorable(match[0]) and _context_entry(text, match) is None
         )
     )
 
@@ -254,7 +298,7 @@ def _marks(text, aids, entries, rules, first_word):
         if aids.color_mode == "words":
             color = aids.palette[(index // aids.cadence) % len(aids.palette)]
             marks[start:end] = [Mark(color=color)] * len(word)
-        entry = entries.get(word)
+        entry = entries.get(word) or _context_entry(text, match)
         if not isinstance(entry, dict):
             continue
         for syllable, (left, right) in enumerate(
@@ -296,7 +340,8 @@ def _marks(text, aids, entries, rules, first_word):
 
 def _add_style(document, run, sound, style):
     original = run.style
-    name = f"PEP45 phonème /{sound}/ · {style} · {original.style_id}"
+    state = {True: "oui", False: "non", None: "hérité"}[getattr(run, style)]
+    name = f"PEP45 phonème /{sound}/ · {style} · {original.style_id} · {state}"
     if name not in document.styles:
         changed = document.styles.add_style(name, WD_STYLE_TYPE.CHARACTER)
         changed.base_style = original
@@ -362,7 +407,7 @@ def _apply_group(
             mark = marks[left]
             if mark.color:
                 color = _gray(mark.color) if settings.grayscale else mark.color
-                run.font.color.rgb = RGBColor.from_string(color)
+                apply_generated_color(run, color, next(bookmark_ids))
             if mark.style:
                 _add_style(document, run, mark.sound, mark.style)
             if left in arcs:
@@ -415,16 +460,22 @@ def apply_reading_aids(document, paragraphs, settings, uses_script):
             continue
         first_word = 0
         for group in _groups(paragraph):
-            if settings.preserve_script and any(
-                uses_script(run, paragraph) for run in group
-            ):
-                continue
-            text = "".join(run.text for run in group)
-            groups.append((group, text, first_word))
-            for match in _word_matches(text):
-                first_word += 1
-                if needs_analyzer and _anchorable(match[0]):
-                    words[match[0]] = None
+            fragments = groupby(
+                group,
+                key=lambda run: (
+                    settings.preserve_script and uses_script(run, paragraph)
+                ),
+            )
+            for script, runs in fragments:
+                runs = list(runs)
+                if script:
+                    continue
+                text = "".join(run.text for run in runs)
+                groups.append((runs, text, first_word))
+                for match in _word_matches(text):
+                    first_word += 1
+                    if needs_analyzer and _anchorable(match[0]):
+                        words[match[0]] = None
     entries = analyze_batch(list(words)) if words else {}
     rules = {rule.sound: rule for rule in aids.phonemes}
     bookmark_ids = arc_bookmark_ids(document)

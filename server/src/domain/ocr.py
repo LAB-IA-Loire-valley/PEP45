@@ -30,6 +30,15 @@ class SourceBox:
 
 
 @dataclass(frozen=True)
+class SourceSpan:
+    start: int
+    end: int
+    color: str | None = None
+    family: str | None = None
+    origin: Literal["native", "raster"] = "native"
+
+
+@dataclass(frozen=True)
 class OcrWord:
     text: str
     uncertain: bool
@@ -37,6 +46,7 @@ class OcrWord:
     color: str | None = None
     source_bold: bool | None = None
     source_underline: bool | None = None
+    source_spans: tuple[SourceSpan, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -87,6 +97,7 @@ class OcrPage:
     exercises: tuple[Exercise, ...] = ()
     alerts: tuple[str, ...] = ()
     source_label: str | None = None
+    raster_text: bool = False
 
 
 type PageReview = Callable[[bytes, OcrPage], OcrPage]

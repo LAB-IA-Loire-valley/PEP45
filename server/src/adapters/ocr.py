@@ -20,6 +20,7 @@ from src.adapters.pdf_figures import extract_isolated_figures
 from src.adapters.pdf_heading import native_numbered_heading
 from src.adapters.pdf_native import NativeLayer, merge_raster_regions, read_native_layer
 from src.adapters.pdf_raster_emphasis import add_raster_emphasis
+from src.adapters.source_reading import read_raster_styles
 from src.adapters.table_layout import TableGrid, detect_pdf_grids, reconstruct_tables
 from src.domain.emphasis import has_source_reference
 from src.domain.ocr import (
@@ -346,7 +347,7 @@ def _read_positioned_page(
         try:
             page = read_surya(rendered.image, page_number, rendered.width_points)
             logger.info("Page %s : Surya en page entière.", page_number)
-            return group_exercises(page)
+            return group_exercises(read_raster_styles(page, rendered.image))
         except OcrError:
             logger.warning(
                 "Page %s : Surya indisponible, reprise par Tesseract.", page_number
@@ -379,13 +380,15 @@ def _read_positioned_page(
             for r in native.raster_regions
         )
     complex_layout = len(native.lines) >= 4 or len(native.paths) >= 8
-    if read_surya is not None and not mixed and complex_layout:
+    structured_native = len(native.lines) >= 4 and len(native.paths) >= 8
+    if read_surya is not None and complex_layout and (not mixed or structured_native):
         try:
             layout = read_surya(rendered.image, page_number, rendered.width_points)
-            logger.info("Page %s : fusion PDFium et Surya.", page_number)
-            return fuse_native(
-                base, layout, native, rendered.image, rendered.width_points
-            )
+            if layout.paragraphs:
+                logger.info("Page %s : fusion PDFium et Surya.", page_number)
+                return fuse_native(
+                    base, layout, native, rendered.image, rendered.width_points
+                )
         except OcrError:
             base = replace(
                 base,
@@ -417,7 +420,7 @@ def _read_positioned_page(
                 recognized = replace(
                     tesseract(raster_bytes, page_number), needs_layout_review=True
                 )
-            scans.append((area, recognized))
+            scans.append((area, read_raster_styles(recognized, raster_bytes)))
     logger.info("Page %s : texte natif et %s zone(s) raster.", page_number, len(scans))
     return merge_raster_regions(base, scans)
 

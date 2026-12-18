@@ -1,7 +1,8 @@
 from contextlib import closing
+from ctypes import byref, c_uint, c_void_p, cast, create_string_buffer
 from dataclasses import dataclass, replace
 
-from pypdfium2 import PdfBitmap, PdfiumError, PdfPage
+from pypdfium2 import PdfBitmap, PdfiumError, PdfPage, raw
 from pypdfium2.raw import (
     FPDF_PAGEOBJ_IMAGE,
     FPDF_PAGEOBJ_PATH,
@@ -12,12 +13,14 @@ from pypdfium2.raw import (
 )
 
 from src.adapters.pdf_source_emphasis import char_indexes, native_emphasis
+from src.adapters.source_reading import script_family
 from src.domain.ocr import (
     OcrPage,
     OcrParagraph,
     OcrWord,
     SourceBox,
     SourceFigure,
+    SourceSpan,
 )
 
 
@@ -90,20 +93,35 @@ def read_native_layer(
                         )
                     )
             else:
-                word = OcrWord(text, False, box)
-                if detect_emphasis:
-                    styled.append((word, item))
-                else:
-                    words.append(word)
+                styled.append((OcrWord(text, False, box), item))
+        ranges = {}
         if styled:
-            indexes = char_indexes(textpage) if paths else {}
+            indexes = char_indexes(textpage)
             for word, item in styled:
-                words.extend(
+                parts = (
                     native_emphasis(word, item, textpage, coordinates, paths, indexes)
+                    if detect_emphasis
+                    else (word,)
                 )
+                glyphs = indexes.get(cast(item.raw, c_void_p).value, ())
+                source = "".join(char for char, _ in glyphs)
+                offset = 0
+                for part in parts:
+                    span = _source_style(item, len(part.text))
+                    if span:
+                        part = replace(part, source_spans=(span,))
+                    start = (
+                        source.find(part.text, offset)
+                        if source.strip() == word.text
+                        else -1
+                    )
+                    if start != -1:
+                        offset = start + len(part.text)
+                        ranges[part] = (glyphs[start][1], glyphs[offset - 1][1])
+                    words.append(part)
     regions = tuple(sorted(set(regions), key=lambda box: (box.top, box.left)))
     return NativeLayer(
-        _lines(words),
+        _lines(words, ranges),
         tuple(
             box
             for box in regions
@@ -113,7 +131,58 @@ def read_native_layer(
     )
 
 
-def _lines(words: list[OcrWord]) -> tuple[tuple[OcrWord, ...], ...]:
+def _source_style(item, length):
+    red, green, blue, alpha = (c_uint() for _ in range(4))
+    color = None
+    if (
+        raw.FPDFPageObj_GetFillColor(
+            item.raw, byref(red), byref(green), byref(blue), byref(alpha)
+        )
+        and alpha.value == 255
+    ):
+        rgb = red.value, green.value, blue.value
+        if max(rgb) - min(rgb) >= 16 or 65 <= max(rgb) < 225:
+            color = "%02X%02X%02X" % rgb
+    family = None
+    font = raw.FPDFTextObj_GetFont(item.raw)
+    if font:
+        length_needed = raw.FPDFFont_GetFamilyName(font, None, 0)
+        if 0 < length_needed <= 512:
+            buffer = create_string_buffer(length_needed)
+            raw.FPDFFont_GetFamilyName(font, buffer, length_needed)
+            name = buffer.value.decode(errors="replace").rsplit("+", 1)[-1]
+            if script_family(name):
+                family = name
+    return SourceSpan(0, length, color, family) if color or family else None
+
+
+def _merge_fragments(first, second):
+    width = len(first.text)
+    left, right = first.box, second.box
+    return replace(
+        first,
+        text=first.text + second.text,
+        box=SourceBox(
+            left.left,
+            min(left.top, right.top),
+            max(left.right, right.right),
+            max(left.bottom, right.bottom),
+        ),
+        source_bold=first.source_bold
+        if first.source_bold == second.source_bold
+        else None,
+        source_underline=first.source_underline
+        if first.source_underline == second.source_underline
+        else None,
+        source_spans=first.source_spans
+        + tuple(
+            replace(s, start=s.start + width, end=s.end + width)
+            for s in second.source_spans
+        ),
+    )
+
+
+def _lines(words: list[OcrWord], ranges) -> tuple[tuple[OcrWord, ...], ...]:
     rows: list[list[OcrWord]] = []
     for word in sorted(words, key=lambda value: (value.box.bottom, value.box.left)):
         box = word.box
@@ -129,9 +198,19 @@ def _lines(words: list[OcrWord]) -> tuple[tuple[OcrWord, ...], ...]:
         segment = [ordered[0]]
         for word in ordered[1:]:
             previous = segment[-1].box
-            if word.box.left - previous.right > 2.5 * (previous.bottom - previous.top):
+            gap = word.box.left - previous.right
+            height = previous.bottom - previous.top
+            if gap > 2.5 * height:
                 lines.append(tuple(segment))
                 segment = []
+            elif gap <= height * 0.35:
+                prior = ranges.get(segment[-1])
+                current = ranges.get(word)
+                if prior and current and prior[1] + 1 == current[0]:
+                    merged = _merge_fragments(segment[-1], word)
+                    ranges[merged] = prior[0], current[1]
+                    segment[-1] = merged
+                    continue
             segment.append(word)
         lines.append(tuple(segment))
     return tuple(lines)
@@ -148,8 +227,12 @@ def merge_raster_regions(
                 word.box for word in block.words if word.box is not None
             )
     review = native.needs_layout_review
+    alerts = list(native.alerts)
+    raster_text = native.raster_text
     for area, scan in scans:
         review |= scan.needs_layout_review
+        alerts.extend(scan.alerts)
+        raster_text |= scan.raster_text
         scanned_blocks = (
             scan.paragraphs
             if scan.paragraphs is not None
@@ -199,6 +282,8 @@ def merge_raster_regions(
         lines=tuple(block.words for block in blocks if isinstance(block, OcrParagraph)),
         figures=tuple(block for block in blocks if isinstance(block, SourceFigure)),
         needs_layout_review=review,
+        alerts=tuple(dict.fromkeys(alerts)),
+        raster_text=raster_text,
     )
 
 

@@ -9,6 +9,12 @@ from PIL import Image
 from src.adapters.ollama_layout import Block, _box
 from src.adapters.pdf_heading import printed_footer_label
 from src.adapters.pdf_native import NativeLayer
+from src.adapters.source_reading import (
+    REVIEW_SOURCE_INK,
+    align_spans,
+    read_raster_styles,
+    slice_spans,
+)
 from src.adapters.surya_reader import _figure
 from src.domain.ocr import (
     Exercise,
@@ -42,14 +48,72 @@ def _text(block: Block) -> str:
 
 def _rows(words: list[OcrWord]):
     lines = []
-    for word in sorted(words, key=lambda word: word.box.bottom):
+    # Establish lines with the tallest fragments first. Bullets and full stops
+    # have a much smaller ink box even when they share the baseline.
+    for word in sorted(words, key=lambda item: -(item.box.bottom - item.box.top)):
         box = word.box
-        if not lines or box.bottom - lines[-1][0].box.bottom > max(
-            3, (box.bottom - box.top) * 0.55
+        center = (box.top + box.bottom) / 2
+        nearby = [
+            (abs((row[0].box.top + row[0].box.bottom) / 2 - center), index)
+            for index, row in enumerate(lines)
+            if row[0].box.top <= center <= row[0].box.bottom
+            and min(box.bottom, row[0].box.bottom) - max(box.top, row[0].box.top)
+            >= (box.bottom - box.top) / 2
+        ]
+        if nearby:
+            lines[min(nearby)[1]].append(word)
+        else:
+            lines.append([word])
+    return [
+        sorted(row, key=lambda w: w.box.left)
+        for row in sorted(lines, key=lambda row: row[0].box.top + row[0].box.bottom)
+    ]
+
+
+def _fluence_counters(zones, boxes, words, remaining):
+    if not any(
+        re.search(r"\b(?:lecture par niveau|lecture de fluence)\b", _text(zone), re.I)
+        for zone in zones
+    ):
+        return ()
+    lines = [
+        box
+        for zone, box in zip(zones, boxes, strict=True)
+        if box and isinstance(zone, OcrParagraph) and len(_text(zone).split()) >= 9
+    ]
+    columns = []
+    for index in sorted(remaining, key=lambda i: words[i].box.top):
+        word = words[index]
+        if not re.fullmatch(r"[1-9][0-9]{0,2}", word.text):
+            continue
+        box = word.box
+        height = box.bottom - box.top
+        x, y = (box.left + box.right) / 2, (box.top + box.bottom) / 2
+        if not height or not any(
+            panel.top <= y <= panel.bottom
+            and height <= panel.left - box.right <= height * 8
+            for panel in lines
         ):
-            lines.append([])
-        lines[-1].append(word)
-    return [sorted(row, key=lambda w: w.box.left) for row in lines]
+            continue
+        value = int(word.text)
+        column = next(
+            (group for group in columns if abs(group[0][0] - x) <= height * 0.55), None
+        )
+        entry = (x, y, value, index)
+        if column is None:
+            columns.append([entry])
+        else:
+            column.append(entry)
+    counters = []
+    for column in columns:
+        steps = [b[2] - a[2] for a, b in zip(column, column[1:])]
+        if (
+            len(steps) >= 3
+            and all(0 < step <= 30 for step in steps)
+            and sum(step > 1 for step in steps) >= 3
+        ):
+            counters.extend(entry[3] for entry in column)
+    return counters
 
 
 def _phrase(words: list[OcrWord], hint: str) -> str:
@@ -68,7 +132,8 @@ def _phrase(words: list[OcrWord], hint: str) -> str:
 
 def _text_with_emphasis(text, items, box):
     ordered = [word for row in _rows(items) for word in row]
-    fallback = (OcrWord(text, False, box),)
+    spans = align_spans(text, ordered) if any(w.source_spans for w in ordered) else ()
+    fallback = (OcrWord(text, False, box, source_spans=spans),)
     if not any(
         w.source_bold is not None or w.source_underline is not None for w in ordered
     ):
@@ -80,18 +145,19 @@ def _text_with_emphasis(text, items, box):
         return fallback
     offset = 0
     styled = []
-    for token in text.split():
-        marks = [word for _, word in source[offset : offset + len(token)]]
-        offset += len(token)
+    for token in re.finditer(r"\S+", text):
+        marks = [word for _, word in source[offset : offset + len(token[0])]]
+        offset += len(token[0])
         bold = {word.source_bold for word in marks}
         underline = {word.source_underline for word in marks}
         styled.append(
             OcrWord(
-                token,
+                token[0],
                 False,
                 box,
                 source_bold=bold.pop() if len(bold) == 1 else None,
                 source_underline=underline.pop() if len(underline) == 1 else None,
+                source_spans=slice_spans(spans, *token.span()),
             )
         )
     return tuple(styled) if " ".join(w.text for w in styled) == text else fallback
@@ -408,7 +474,9 @@ def fuse_native(
                 )
                 selected[index].append(word)
                 remaining.remove(j)
+        remaining.difference_update(_fluence_counters(zones, boxes, words, remaining))
         result = []
+        raster_blocks = []
         rules = _rules(native.paths, width, height)
         for block, box, items in zip(zones, boxes, selected, strict=True):
             if not box:
@@ -443,10 +511,12 @@ def fuse_native(
                 source_labels.add(native_label or label)
                 continue
             if not items:
+                raster_blocks.append(len(result))
                 result.append(block)
                 alerts.append("Texte lu sur l’image à vérifier.")
                 continue
             if any(_inside(area, box) for area in native.raster_regions):
+                raster_blocks.append(len(result))
                 result.append(block)
                 alerts.append("Caractères non extractibles dans un bloc.")
                 continue
@@ -489,7 +559,7 @@ def fuse_native(
                 else:
                     result.append(
                         OcrParagraph(
-                            (OcrWord(text, False, box),), "answer", block.label
+                            _text_with_emphasis(text, items, box), "answer", block.label
                         )
                     )
                 continue
@@ -516,9 +586,24 @@ def fuse_native(
                 and _text(base.paragraphs[0]) == text
             ):
                 layout = replace(layout, printed_number=base.printed_number)
-            result.append(
-                OcrParagraph(_text_with_emphasis(text, items, box), role, block.label)
+            styled = _text_with_emphasis(text, items, box)
+            if any(w.source_spans for w in items) and not any(
+                w.source_spans for w in styled
+            ):
+                alerts.append(REVIEW_SOURCE_INK)
+            result.append(OcrParagraph(styled, role, block.label))
+
+        if raster_blocks:
+            sampled = read_raster_styles(
+                OcrPage(
+                    base.number, (), paragraphs=tuple(result[i] for i in raster_blocks)
+                ),
+                image,
             )
+            alerts.extend(sampled.alerts)
+            layout = replace(layout, raster_text=sampled.raster_text)
+            for index, block in zip(raster_blocks, sampled.paragraphs, strict=True):
+                result[index] = block
 
         # Keep geometric workspaces missed by the visual model.
         for figure in base.figures:
