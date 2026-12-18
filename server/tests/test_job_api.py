@@ -116,9 +116,12 @@ def test_review_signals_an_ambiguous_table_after_regeneration(
         "src.adapters.ocr.recognize_pdf_page",
         lambda _pdf, number, **_: OcrPage(number, (), paragraphs=(table,)),
     )
-    monkeypatch.setattr(
-        "src.adapters.review.render_document", lambda *a, **k: ([""], None)
-    )
+
+    def render(*_args, source_pages, **_kwargs):
+        source_pages[1] = [1]
+        return [""], None
+
+    monkeypatch.setattr("src.adapters.review.render_document", render)
     with TestClient(job_app) as client:
         profile = client.post(
             "/profiles",
@@ -379,7 +382,11 @@ def test_preview_and_selected_pdf_pages_skip_an_unselected_visual_page(
         assert job["status"] == "succeeded"
         result = client.get(job["result_url"])
         doc = Document(BytesIO(result.content))
-        assert [p.text for p in doc.paragraphs] == ["Page deux", "Page trois"]
+        assert [p.text for p in doc.paragraphs if p.text] == ["Page deux", "Page trois"]
+        assert [s.footer.paragraphs[0].text.split("  •")[0] for s in doc.sections] == [
+            "Source PDF 2",
+            "Source PDF 3",
+        ]
         client.delete(f"/profiles/{profile_id}")
 
 
@@ -525,9 +532,10 @@ def test_large_page_selection_and_text_are_processed_in_order(
         job = client.get(response.headers["Location"]).json()
         assert job["status"] == "succeeded", job["error"]
         output = Document(BytesIO(client.get(job["result_url"]).content))
-        assert [p.text.split()[:2] for p in output.paragraphs] == [
+        assert [p.text.split()[:2] for p in output.paragraphs if p.text] == [
             ["Page", str(number)] for number in range(1, 33)
         ]
+        assert len(output.sections) == 32
         client.delete(f"/profiles/{profile['id']}")
 
 

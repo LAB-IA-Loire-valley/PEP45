@@ -64,9 +64,9 @@ def test_columns_recover_the_missing_parallel_heading_and_keep_examples_with_it(
         "Le féminin et le masculin"
     ]
     assert (
-        next(p for p in output.paragraphs if p.style.name == "Titre de leçon")
-        .runs[0]
-        .font.size.pt
+        next(
+            p for p in output.paragraphs if p.style.name == "Titre de leçon"
+        ).style.font.size.pt
         == 26
     )
     assert (

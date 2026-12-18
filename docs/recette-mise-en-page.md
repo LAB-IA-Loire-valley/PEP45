@@ -29,7 +29,7 @@ Pour Terry, les noms semblent inversés. Le PDF nommé `adaptation.pdf` est util
 
 ## Ce que couvre le réglage
 
-Le plafond s’appuie sur les groupes reconstruits dans les PDF illustrés, et sur les titres ou consignes numérotés repérables dans les PDF simples et Word. Le réglage ne compte pas les exercices que l’extraction n’a pas identifiés. Les ruptures ajoutées sont conservatrices. Une feuille peut contenir moins que le maximum ou présenter de l’espace vide, en particulier en double A5. Les exercices longs peuvent encore s’étendre sur plusieurs feuilles et exigent une relecture. Le passage à l’A3 est manuel.
+Le plafond s’appuie sur les groupes reconstruits dans les PDF illustrés et sur les titres ou consignes numérotés repérables dans les PDF simples et Word. Dans l’atelier, LibreOffice donne la feuille physique où chaque exercice commence. Les deux colonnes du double A5 comptent ensemble. Une sous-question qui continue sur une autre feuille est rattachée à l’exercice déjà commencé. En cas de dépassement, l’atelier déplace les premiers exercices en trop et contrôle le nouveau rendu. Après deux tentatives d’ajustement, les sauts préparés servent de repli quand le nouveau rendu reste incertain. Une feuille peut contenir moins que le maximum. Le comptage porte sur les exercices reconnus. Le passage à l’A3 est manuel.
 
 Les images inline et les grands tableaux Word sont ajustés à la largeur disponible pour les formats explicites. Les visuels trop larges sont réduits à la largeur disponible lors de la reconstruction PDF. Pour les exercices de mesure, contrôler l’échelle imprimée et sélectionner un format plus large si nécessaire. Les documents complexes contenant des objets flottants ou des tableaux imbriqués demandent un contrôle visuel distinct.
 
@@ -47,6 +47,15 @@ Les changements sont préparés en quatre lots distincts pour l’issue #28. Ils
 4. Sur un PDF avec un exercice court qui commence en bas de page, vérifier que l’énoncé, la question et son tableau passent ensemble sur la page suivante. Si une seule sous-question et son support dépassent la hauteur d’une page, vérifier que l’atelier émet une alerte et essayer un format plus grand au même corps.
 
 La règle concerne les exercices que l’application reconnaît dans les PDF importés. La demi-page est l’unité de lecture du double A5. Le contrôle peut déclencher un second rendu pour autoriser des coupures entre des sous-questions reconnues. Les cas où la structure ou les coupures restent incertaines demandent une relecture. Le profil conserve sa taille de texte et son format.
+
+## Double pagination et styles Word
+
+1. Importer les pages physiques **3 et 10** de Florence en double A5 avec **2 exercices par feuille**, un corps de **24 pt** et un interligne de **1,5**. Dans l’éditeur, vérifier que les pages PDF 3 et 10 affichent respectivement les folios **124** et **131**. Le PDF utilise les folios du manuel quand ils sont connus et un libellé **Source PDF** sinon.
+2. Dans **Pages**, vérifier que les feuilles d’une page source s’ouvrent avec cette page. Tester un PDF synthétique où le même folio est répété sur deux pages. Chaque feuille reste attachée à la page physique qui l’a produite. Une correspondance incertaine reçoit une alerte.
+3. Télécharger le Word reconstruit. Dans le volet Styles, vérifier les styles des titres, des rubriques et des passages d’exercice reconnus. Modifier temporairement **Énoncé** de 24 à 28 pt dans une copie, puis prévisualiser le document. Les énoncés héritent du nouveau corps. Les exceptions locales, comme les repères pédagogiques, sont vérifiables dans le Word.
+4. Changer le plafond à **3** dans les réglages de l’adaptation, puis le remettre à **2**. Vérifier les feuilles concernées et la conservation des corrections saisies. Une modification de mise en page réutilise la structure enregistrée.
+
+Les nouveaux rendus utilisent des signets qui encadrent chaque page source. Les anciens résultats gardent leur correspondance enregistrée jusqu’à leur régénération. La première recette du comptage porte sur LibreOffice et sur les exercices identifiés. Les styles des Word importés suivent le parcours d’adaptation Word existant.
 
 ## Résultats de la recette RTX du 15 décembre
 

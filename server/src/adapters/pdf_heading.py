@@ -11,6 +11,11 @@ from pypdfium2.raw import (
 from src.domain.ocr import OcrWord, SourceBox
 
 
+def printed_footer_label(text: str) -> str | None:
+    text = text.strip()
+    return text if text.isascii() and text.isdecimal() and len(text) <= 4 else None
+
+
 def native_numbered_heading(
     page: PdfPage, bitmap: PdfBitmap
 ) -> tuple[OcrWord, OcrWord] | None:

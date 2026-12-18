@@ -266,7 +266,7 @@ def test_selected_text_pages_keep_review_mapping_after_a_page_break(
         task = client.get(path).json()
         assert task["status"] == "succeeded", task
         doc = Document(BytesIO(client.get(task["result_url"]).content))
-        assert "Manuel 2" in doc.sections[0].footer.paragraphs[0].text
+        assert "Source PDF 2" in doc.sections[0].footer.paragraphs[0].text
         review = client.get(path + "/review/2").json()
         assert review["number"] == 2
         if review["preview"]:

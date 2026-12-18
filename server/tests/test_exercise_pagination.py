@@ -5,7 +5,7 @@ import pytest
 from PIL import Image
 from pypdfium2 import PdfDocument
 
-from src.adapters.review import render_document
+from src.adapters.review import Review, render_document
 from src.adapters.word import WordFormatter
 from src.domain.ocr import (
     Exercise,
@@ -17,6 +17,109 @@ from src.domain.ocr import (
     SourceFigure,
 )
 from src.domain.profiles import ProfileSettings
+
+
+def test_review_maps_repeated_printed_numbers_by_physical_page(tmp_path):
+    if not shutil.which("libreoffice"):
+        pytest.skip("LibreOffice est nécessaire pour vérifier les feuilles rendues.")
+    profile = ProfileSettings(
+        name="Recette pagination",
+        font="DejaVu Sans",
+        font_size=24,
+        line_spacing=1,
+        bold=False,
+        page_layout="portrait",
+    )
+    pages = [
+        OcrPage(
+            2,
+            tuple((OcrWord(f"Première source {i}", False),) for i in range(30)),
+            source_label="131",
+        ),
+        OcrPage(5, ((OcrWord("Seconde source", False),),), source_label="131"),
+        OcrPage(7, ((OcrWord("Troisième source", False),),), printed_number="9"),
+    ]
+    path = tmp_path / "pages.docx"
+    path.write_bytes(WordFormatter().format_text_pages(pages, profile))
+    review = Review(path)
+    for page in pages:
+        review.store_page(page.number, page)
+    review.start([2, 5, 7], profile, format_alerts={})
+    state = review.state()
+    assert state["mapping"] == {"2": [1, 2], "5": [3], "7": [4]}
+    assert state["labels"] == {"2": "131", "5": "131"}
+    with PdfDocument(path.with_suffix(".pdf")) as pdf:
+        assert "Source PDF 7" in pdf[3].get_textpage().get_text_range()
+
+
+def test_exercise_limit_counts_starts_on_the_rendered_sheet(tmp_path):
+    if not shutil.which("libreoffice"):
+        pytest.skip("LibreOffice est nécessaire pour vérifier les feuilles rendues.")
+    profile = ProfileSettings(
+        name="Recette plafond",
+        font="DejaVu Sans",
+        font_size=24,
+        line_spacing=1,
+        bold=False,
+        page_layout="portrait",
+        max_exercises_per_page=2,
+    )
+    text = [
+        "Exercice 1",
+        *(f"Ligne du premier exercice {n}" for n in range(18)),
+        "Exercice 2",
+        "Première question courte.",
+        "Exercice 3",
+        "Seconde question courte.",
+    ]
+    page = OcrPage(1, tuple((OcrWord(line, False),) for line in text))
+    path = tmp_path / "plafond.docx"
+    path.write_bytes(WordFormatter().format_text_pages([page], profile))
+    review = Review(path)
+    review.store_page(1, page)
+    review.start([1], profile, format_alerts={})
+    assert review.state()["mapping"] == {"1": [1, 2]}
+    with PdfDocument(path.with_suffix(".pdf")) as pdf:
+        assert "Exercice 2" not in pdf[0].get_textpage().get_text_range()
+        second = pdf[1].get_textpage().get_text_range()
+        assert "Exercice 2" in second and "Exercice 3" in second
+
+
+def test_exercise_limit_counts_both_halves_of_the_same_sheet(tmp_path):
+    if not shutil.which("libreoffice"):
+        pytest.skip("LibreOffice est nécessaire pour vérifier les feuilles rendues.")
+    profile = ProfileSettings(
+        name="Recette plafond",
+        font="DejaVu Sans",
+        font_size=24,
+        line_spacing=1,
+        bold=False,
+        page_layout="double_a5",
+        max_exercises_per_page=2,
+    )
+    lines = [
+        text
+        for number in range(1, 4)
+        for text in (
+            f"Exercice {number}",
+            *(f"Ligne {number}.{index}" for index in range(4)),
+        )
+    ]
+    page = OcrPage(1, tuple((OcrWord(line, False),) for line in lines))
+    path = tmp_path / "double-a5.docx"
+    path.write_bytes(
+        WordFormatter().format_text_pages(
+            [page], profile.model_copy(update={"max_exercises_per_page": None})
+        )
+    )
+    natural, _ = render_document(path, profile.font, double_a5=True)
+    assert len(natural) == 1 and "Exercice 3" in natural[0]
+    path.write_bytes(WordFormatter().format_text_pages([page], profile))
+    capped, _ = render_document(
+        path, profile.font, double_a5=True, exercise_alerts={}, max_exercises=2
+    )
+    assert len(capped) == 2 and "Exercice 3" in capped[1]
+    assert "Exercice 1" in capped[0] and "Exercice 2" in capped[0]
 
 
 def paragraph(text, role="body"):

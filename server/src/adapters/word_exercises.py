@@ -3,22 +3,24 @@
 import re
 from collections import defaultdict
 from dataclasses import dataclass, replace
-from itertools import count
 from pathlib import Path
 
 from docx.document import Document
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
+from docx.shared import Pt
 from docx.text.paragraph import Paragraph
 from lxml.etree import _Element
 from pypdf import PdfReader
 
 from src.adapters.exercises import BLANK
 from src.adapters.word_layout import exercise_starts
+from src.adapters.word_pagination import bookmark_ids, edge_paragraphs, mark_boundary
 from src.domain.ocr import OcrPage, OcrParagraph, OcrTable, OcrWord, SourceFigure
 
 NAME = re.compile(r"PepEx(\d+)P(\d+)N(\d+)Q(\d+)([BE])")
 QUESTION = re.compile(r"^\s*(?:\(([a-z]|\d{1,2})\)|([a-z]|\d{1,2})[.)])\s+", re.I)
+PLANNED_BREAK = re.compile(r"PepCap(\d+)([PT])")
 
 
 @dataclass(frozen=True)
@@ -47,6 +49,10 @@ class ExerciseMarks:
     source: int
     label: int
     segments: tuple[tuple[str, str], ...]
+
+    @property
+    def beginning(self) -> str:
+        return self.segments[0][0]
 
 
 def _has_blank(block) -> bool:
@@ -95,23 +101,35 @@ def exercise_groups(page: OcrPage) -> tuple[ExerciseGroup, ...]:
                     start, end, exercise.number or ordinal, heading_start=heading
                 )
             )
+    return tuple(groups) or _text_groups(
+        tuple(
+            " ".join(w.text for w in block.words)
+            if isinstance(block, OcrParagraph)
+            else ""
+            for block in blocks
+        )
+    )
+
+
+def _text_groups(texts: tuple[str, ...]) -> tuple[ExerciseGroup, ...]:
+    starts = exercise_starts(texts)
+    groups = []
+    for ordinal, (start, end) in enumerate(zip(starts, (*starts[1:], len(texts))), 1):
+        number = re.search(r"\d{1,4}", texts[start])
+        groups.append(ExerciseGroup(start, end, int(number[0]) if number else ordinal))
     return tuple(groups)
 
 
 def text_layout(source: int, paragraphs: list[Paragraph]) -> ExerciseLayout | None:
     texts = tuple(paragraph.text for paragraph in paragraphs)
-    starts = exercise_starts(texts)
-    if not starts:
+    groups = _text_groups(texts)
+    if not groups:
         return None
-    groups = []
-    for ordinal, (start, end) in enumerate(zip(starts, (*starts[1:], len(texts))), 1):
-        number = re.search(r"\d{1,4}", texts[start])
-        groups.append(ExerciseGroup(start, end, int(number[0]) if number else ordinal))
     return ExerciseLayout(
         source,
         tuple(OcrParagraph((OcrWord(text, False),)) for text in texts),
         [paragraph._p for paragraph in paragraphs],
-        tuple(groups),
+        groups,
     )
 
 
@@ -135,33 +153,13 @@ def _cuts(blocks) -> list[int]:
     return []
 
 
-def _edge_paragraphs(element, *, end: bool) -> list[_Element]:
-    if element.tag == qn("w:p"):
-        return [element]
-    row = element.tr_lst[-1 if end else 0]
-    return row.xpath("./w:tc/w:p")
-
-
-def _mark(paragraph, name: str, identifier: int, *, end: bool) -> None:
-    start = OxmlElement("w:bookmarkStart")
-    start.set(qn("w:id"), str(identifier))
-    start.set(qn("w:name"), name)
-    stop = OxmlElement("w:bookmarkEnd")
-    stop.set(qn("w:id"), str(identifier))
-    if end:
-        paragraph.append(start)
-    else:
-        paragraph.insert(1 if paragraph.pPr is not None else 0, start)
-    start.addnext(stop)
-
-
 def _keep(document: Document, elements, *, with_next: bool) -> None:
     for element in elements:
         Paragraph(element, document).paragraph_format.keep_with_next = with_next
 
 
 def mark_exercises(document: Document, layouts, replacements) -> None:
-    ids = count()
+    ids = bookmark_ids(document)
     for layout in layouts:
         for ordinal, exercise in enumerate(layout.groups, 1):
             blocks = layout.blocks[exercise.start : exercise.end]
@@ -187,10 +185,10 @@ def mark_exercises(document: Document, layouts, replacements) -> None:
                         formatting = Paragraph(element, document).paragraph_format
                         formatting.keep_together = True
                         formatting.keep_with_next = True
-                first_p = _edge_paragraphs(segment[0], end=False)[0]
-                last_row = _edge_paragraphs(segment[-1], end=True)
-                _mark(first_p, f"{name}{index}B", next(ids), end=False)
-                _mark(last_row[-1], f"{name}{index}E", next(ids), end=True)
+                first_p = edge_paragraphs(segment[0], end=False)[0]
+                last_row = edge_paragraphs(segment[-1], end=True)
+                mark_boundary(first_p, f"{name}{index}B", next(ids), end=False)
+                mark_boundary(last_row[-1], f"{name}{index}E", next(ids), end=True)
                 if last == len(elements):
                     _keep(document, last_row, with_next=False)
 
@@ -241,3 +239,74 @@ def allow_question_breaks(
             row.xpath("./w:tc/w:p") if row is not None else (paragraph,),
             with_next=False,
         )
+
+
+def mark_native_exercise_starts(document: Document) -> None:
+    if read_marks(document):
+        return
+    paragraphs = document.paragraphs
+    layout = text_layout(0, paragraphs)
+    if layout is None:
+        return
+    ids = bookmark_ids(document)
+    for ordinal, group in enumerate(layout.groups, 1):
+        opening = paragraphs[group.start]._p
+        name = f"PepEx0P{ordinal}N{group.label}Q1"
+        mark_boundary(opening, name + "B", next(ids), end=False)
+        mark_boundary(opening, name + "E", next(ids), end=True)
+
+
+def mark_planned_breaks(document: Document, planned) -> None:
+    ids = bookmark_ids(document)
+    for paragraph, table_spacer in planned:
+        identifier = next(ids)
+        name = f"PepCap{identifier}{'T' if table_spacer else 'P'}"
+        mark_boundary(paragraph._p, name, identifier, end=False)
+
+
+def clear_planned_breaks(document: Document) -> bool:
+    changed = False
+    for start in document.element.body.xpath(".//w:bookmarkStart"):
+        match = PLANNED_BREAK.fullmatch(start.get(qn("w:name"), ""))
+        if not match:
+            continue
+        paragraph = start.getparent()
+        if match[2] == "T":
+            paragraph.getparent().remove(paragraph)
+        else:
+            end = start.getnext()
+            if (
+                end is not None
+                and end.tag == qn("w:bookmarkEnd")
+                and end.get(qn("w:id")) == start.get(qn("w:id"))
+            ):
+                paragraph.remove(end)
+            paragraph.remove(start)
+            Paragraph(paragraph, document).paragraph_format.page_break_before = None
+        changed = True
+    return changed
+
+
+def excess_exercises(exercises, units, maximum):
+    by_sheet = defaultdict(list)
+    for exercise in exercises:
+        if unit := units.get(exercise.beginning):
+            by_sheet[unit[0]].append(exercise)
+    return tuple(group[maximum] for group in by_sheet.values() if len(group) > maximum)
+
+
+def move_exercises_to_next_sheet(document: Document, exercises) -> None:
+    starts = {exercise.beginning for exercise in exercises}
+    for mark in document.element.body.xpath(".//w:bookmarkStart"):
+        if mark.get(qn("w:name")) not in starts:
+            continue
+        paragraph = mark.getparent()
+        table = next(paragraph.iterancestors(qn("w:tbl")), None)
+        if table is not None:
+            paragraph = OxmlElement("w:p")
+            table.addprevious(paragraph)
+            format = Paragraph(paragraph, document).paragraph_format
+            format.line_spacing = Pt(1)
+            format.space_after = Pt(0)
+            format.keep_with_next = True
+        Paragraph(paragraph, document).paragraph_format.page_break_before = True

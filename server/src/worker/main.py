@@ -24,9 +24,8 @@ from src.adapters.pdf_text import iter_pdf_pages
 from src.adapters.review import Review, render_document
 from src.adapters.surya_reader import SuryaPageReader
 from src.adapters.word import DocumentTooLarge, InvalidDocument, WordFormatter
-from src.adapters.word_layout import exercise_starts
 from src.domain.jobs import Claim, SourceFormat
-from src.domain.ocr import OcrError, OcrPage, OcrWord, PageReview, RasterReader
+from src.domain.ocr import OcrError, OcrPage, PageReview, RasterReader
 
 logger = logging.getLogger(__name__)
 LEASE_SECONDS = 300
@@ -114,13 +113,6 @@ def process_next_job(
             number = (
                 claim.selected_pages[ordinal - 1] if claim.selected_pages else ordinal
             )
-            if not isinstance(page, OcrPage) and (
-                claim.profile.bold
-                or claim.profile.max_exercises_per_page is not None
-                or claim.profile.page_layout == "double_a5"
-                or exercise_starts(page)
-            ):
-                page = OcrPage(number, tuple((OcrWord(line, False),) for line in page))
             if isinstance(page, OcrPage):
                 if simplify:
                     if adapt_pdf_text is not None and review_pdf_layout is not None:
@@ -134,8 +126,7 @@ def process_next_job(
                     review_pages.append(page.number)
             progress("composition", number)
             processed.append(number)
-            review.store_page(number, page)
-            yield page
+            yield review.store_page(number, page)
 
     with _keep_lease(queue, claim, clock):
         try:
@@ -168,6 +159,7 @@ def process_next_job(
                         ),
                         positioned=positioned,
                         detect_columns=read_surya is not None,
+                        include_source_labels=True,
                     )
                     output = formatter.format_text_pages(
                         track_pages(pages),
@@ -191,7 +183,8 @@ def process_next_job(
                 aids = claim.profile.reading_aids
                 progress("preview")
                 table_alerts: dict[int, list[str]] = {}
-                render_document(
+                exercise_alerts: dict[int, list[str]] = {}
+                rendered, _ = render_document(
                     review.original,
                     claim.profile.font,
                     arcs=bool(aids and aids.arcs),
@@ -203,8 +196,20 @@ def process_next_job(
                         if claim.profile.fit_tables
                         else {}
                     ),
+                    **(
+                        {
+                            "exercise_alerts": exercise_alerts,
+                            "max_exercises": claim.profile.max_exercises_per_page,
+                        }
+                        if claim.profile.max_exercises_per_page is not None
+                        else {}
+                    ),
                 )
-                review_pages = sorted(table_alerts)
+                review_pages = (
+                    list(range(1, len(rendered) + 1))
+                    if any(exercise_alerts.values())
+                    else sorted(table_alerts)
+                )
         except (InvalidDocument, DocumentTooLarge, OcrError) as error:
             queue.finish(claim, error=str(error))
         except Exception as error:
