@@ -29,9 +29,13 @@ from src.adapters.word_arcs import document_for_arc_render
 from src.adapters.word_emphasis import REVIEW_EMPHASIS
 from src.adapters.word_exercises import (
     allow_question_breaks,
+    clear_planned_breaks,
+    excess_exercises,
+    move_exercises_to_next_sheet,
     read_marks,
     rendered_units,
 )
+from src.adapters.word_pagination import rendered_source_pages, source_page_numbers
 from src.domain.ocr import OcrPage, OcrParagraph, OcrWord, SourceFigure
 from src.domain.profiles import Profile
 from src.domain.reading import LineMarking
@@ -39,6 +43,8 @@ from src.domain.reading import LineMarking
 logger = logging.getLogger(__name__)
 PAGE = TypeAdapter(OcrPage)
 PDF_LOCK = Lock()
+PAGINATION_RETRIES = 2
+RENDER_RETRY_ERRORS = (OSError, ValueError, PdfReadError, subprocess.SubprocessError)
 
 
 def split_exercise(text, rendered):
@@ -54,7 +60,7 @@ def split_exercise(text, rendered):
     )
 
 
-def _convert_word(path, work, converter, *, arcs, inspect_tables, exercise_marks):
+def _convert_word(path, work, converter, *, arcs, inspect_tables, named_marks):
     work.mkdir()
     document, markers = document_for_arc_render(path) if arcs else (None, {})
     words = ()
@@ -77,7 +83,7 @@ def _convert_word(path, work, converter, *, arcs, inspect_tables, exercise_marks
             "--headless",
             "--convert-to",
             'pdf:writer_pdf_Export:{"ExportBookmarksToPDFDestination":{"type":"boolean","value":"true"}}'
-            if words or exercise_marks
+            if words or named_marks
             else "pdf",
             "--outdir",
             str(work),
@@ -107,6 +113,97 @@ def _exercise_alerts(exercises, units, alerts):
         issues.append(issue)
 
 
+def _render_exercises(
+    path, work, document, exercises, convert, *, double_a5, maximum, alerts
+):
+    """Keep the conservative Word until a rendered variant is available."""
+    variant = None
+    optimized = maximum is not None and clear_planned_breaks(document)
+    if optimized:
+        candidate = work / "exercices-fluides.docx"
+        document.save(candidate)
+        try:
+            result = convert(candidate, "natural")
+            variant = candidate
+        except RENDER_RETRY_ERRORS as error:
+            logger.warning(
+                "Pagination sans sauts préparés indisponible (%s).",
+                type(error).__name__,
+            )
+            document = Document(path)
+    if variant is None:
+        result = convert(path, "initial")
+    units = rendered_units(result[0], double_a5=double_a5)
+    opened = set()
+    moved = set()
+    for attempt in range(PAGINATION_RETRIES):
+        split = tuple(
+            e
+            for e in exercises
+            if e.beginning not in opened
+            and len(e.segments) > 1
+            and e.beginning in units
+            and e.segments[-1][1] in units
+            and units[e.beginning] != units[e.segments[-1][1]]
+        )
+        excess = (
+            tuple(
+                e
+                for e in excess_exercises(exercises, units, maximum)
+                if e.beginning not in moved
+            )
+            if maximum is not None
+            else ()
+        )
+        if not (split or excess):
+            break
+        allow_question_breaks(document, split)
+        move_exercises_to_next_sheet(document, excess)
+        opened.update(e.beginning for e in split)
+        moved.update(e.beginning for e in excess)
+        candidate = work / f"pagination-{attempt}.docx"
+        document.save(candidate)
+        try:
+            adjusted = convert(candidate, f"adjusted-{attempt}")
+            adjusted_units = rendered_units(adjusted[0], double_a5=double_a5)
+        except RENDER_RETRY_ERRORS as error:
+            logger.warning(
+                "Recomposition des exercices indisponible (%s).", type(error).__name__
+            )
+            break
+        result, units, variant = adjusted, adjusted_units, candidate
+
+    if maximum is not None:
+        excess = excess_exercises(exercises, units, maximum)
+        missing = tuple(e for e in exercises if e.beginning not in units)
+        if (excess or missing) and optimized and variant is not None:
+            conservative = Document(path)
+            allow_question_breaks(
+                conservative, tuple(e for e in exercises if e.beginning in opened)
+            )
+            candidate = work / "pagination-conservative.docx"
+            conservative.save(candidate)
+            try:
+                fallback = convert(candidate, "conservative")
+                fallback_units = rendered_units(fallback[0], double_a5=double_a5)
+            except RENDER_RETRY_ERRORS as error:
+                logger.warning(
+                    "Pagination avec sauts préparés indisponible (%s).",
+                    type(error).__name__,
+                )
+            else:
+                result, units, variant = fallback, fallback_units, candidate
+                excess = excess_exercises(exercises, units, maximum)
+                missing = tuple(e for e in exercises if e.beginning not in units)
+        for source in {e.source for e in (*excess, *missing)}:
+            alerts.setdefault(source, []).append(
+                f"Vérifier le plafond de {maximum} exercices par feuille."
+            )
+
+    _exercise_alerts(exercises, units, alerts)
+    return result, variant
+
+
 def render_document(
     path: Path,
     font: str,
@@ -117,6 +214,8 @@ def render_document(
     grayscale: bool = False,
     table_alerts: dict[int, list[str]] | None = None,
     exercise_alerts: dict[int, list[str]] | None = None,
+    source_pages: dict[int, list[int]] | None = None,
+    max_exercises: int | None = None,
 ):
     converter = shutil.which("libreoffice")
     if not converter:
@@ -124,55 +223,40 @@ def render_document(
     try:
         with TemporaryDirectory() as folder:
             work = Path(folder)
-            document = Document(path) if exercise_alerts is not None else None
-            exercises = read_marks(document) if document is not None else ()
-            variant = None
-            rendered, markers, words, warning = _convert_word(
-                path,
-                work / "initial",
-                converter,
-                arcs=arcs,
-                inspect_tables=table_alerts is not None,
-                exercise_marks=bool(exercises),
+            document = (
+                Document(path)
+                if exercise_alerts is not None or source_pages is not None
+                else None
             )
-            if exercises:
-                units = rendered_units(rendered, double_a5=double_a5)
-                split = tuple(
-                    exercise
-                    for exercise in exercises
-                    if len(exercise.segments) > 1
-                    and exercise.segments[0][0] in units
-                    and exercise.segments[-1][1] in units
-                    and units.get(exercise.segments[0][0])
-                    != units.get(exercise.segments[-1][1])
+            exercises = read_marks(document) if exercise_alerts is not None else ()
+            sources = source_page_numbers(document) if source_pages is not None else ()
+
+            def convert(source, name):
+                return _convert_word(
+                    source,
+                    work / name,
+                    converter,
+                    arcs=arcs,
+                    inspect_tables=table_alerts is not None,
+                    named_marks=bool(exercises or sources),
                 )
-                if split:
-                    try:
-                        allow_question_breaks(document, split)
-                        candidate = work / "pagination.docx"
-                        document.save(candidate)
-                        result = _convert_word(
-                            candidate,
-                            work / "questions",
-                            converter,
-                            arcs=arcs,
-                            inspect_tables=table_alerts is not None,
-                            exercise_marks=True,
-                        )
-                        updated_units = rendered_units(result[0], double_a5=double_a5)
-                        rendered, markers, words, warning = result
-                        units, variant = updated_units, candidate
-                    except (
-                        OSError,
-                        ValueError,
-                        PdfReadError,
-                        subprocess.SubprocessError,
-                    ) as error:
-                        logger.warning(
-                            "Recomposition des exercices indisponible (%s).",
-                            type(error).__name__,
-                        )
-                _exercise_alerts(exercises, units, exercise_alerts)
+
+            if exercises:
+                result, variant = _render_exercises(
+                    path,
+                    work,
+                    document,
+                    exercises,
+                    convert,
+                    double_a5=double_a5,
+                    maximum=max_exercises,
+                    alerts=exercise_alerts,
+                )
+            else:
+                result, variant = convert(path, "initial"), None
+            rendered, markers, words, warning = result
+            if sources:
+                source_pages.update(rendered_source_pages(rendered, sources))
             if words and table_alerts is not None:
                 try:
                     table_alerts.update(check_table_render(rendered, words))
@@ -372,6 +456,7 @@ class Review:
         aids = profile.reading_aids
         table_alerts: dict[int, list[str]] = {}
         exercise_alerts: dict[int, list[str]] = {}
+        source_pages: dict[int, list[int]] = {}
         rendered, warning = render_document(
             self.result(state),
             profile.font,
@@ -380,6 +465,8 @@ class Review:
             double_a5=profile.page_layout == "double_a5",
             grayscale=profile.grayscale,
             exercise_alerts=exercise_alerts,
+            source_pages=source_pages,
+            max_exercises=profile.max_exercises_per_page,
             **({"table_alerts": table_alerts} if profile.fit_tables else {}),
         )
         state.update(
@@ -394,6 +481,14 @@ class Review:
                 issues.append(REVIEW_EMPHASIS)
             issues.extend(state.get("format_alerts", {}).get(str(n), ()))
             issues.extend(exercise_alerts.get(n, ()))
+            if (
+                profile.max_exercises_per_page is not None
+                and page.needs_layout_review
+                and n not in exercise_alerts
+            ):
+                issues.append(
+                    "Vérifier les débuts d’exercices et le plafond par feuille."
+                )
             blocks = page.paragraphs or tuple(OcrParagraph(row) for row in page.lines)
             if any(
                 w.uncertain
@@ -420,20 +515,13 @@ class Review:
                     issues.append(
                         "Aides à la lecture · comparer le codage couleur avec le PDF d’origine."
                     )
-            label = page.source_label or n
             if page.source_label:
                 state["labels"][str(n)] = page.source_label
-            matches = [
-                i + 1
-                for i, t in enumerate(rendered)
-                if re.search(rf"Manuel\s*{re.escape(str(label))}\s*•", t)
-            ]
+            matches = source_pages.get(n, [])
             if matches:
                 state["mapping"][str(n)] = matches
             elif rendered:
-                state["mapping"][str(n)] = [
-                    min(len(rendered), state["pages"].index(n) + 1)
-                ]
+                issues.append("Vérifier la correspondance avec les feuilles adaptées.")
             for output_page in state["mapping"].get(str(n), ()):
                 issues.extend(table_alerts.get(output_page, ()))
             for i, exercise in enumerate(page.exercises, 1):
@@ -454,7 +542,9 @@ class Review:
                 if matches and n not in exercise_alerts:
                     parts = [rendered[m - 1] for m in matches]
                     body = [
-                        re.sub(r"Manuel\s*\d+\s*•\s*Adaptation\s*\d+", "", t)
+                        re.sub(
+                            r"(?:Manuel|Source PDF)\s*\d+\s*•\s*Adaptation\s*\d+", "", t
+                        )
                         for t in parts
                     ]
                     if split_exercise(text, body):

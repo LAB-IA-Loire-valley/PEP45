@@ -1,14 +1,16 @@
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from io import BytesIO
 from typing import BinaryIO
 
 from pypdf import PageObject, PdfReader
 from pypdf.errors import PyPdfError
 
+from src.adapters.pdf_heading import printed_footer_label
 from src.adapters.word import DocumentTooLarge, InvalidDocument
 from src.domain.emphasis import has_source_reference
-from src.domain.ocr import OcrError, OcrPage
+from src.domain.ocr import OcrError, OcrPage, OcrWord
 
 MAX_PAGE_STREAM_BYTES = 2 * 1024 * 1024
 PREVIEW_CHARS = 600
@@ -65,7 +67,11 @@ def _draws_image(page: PageObject, operands, operator: bytes) -> bool:
 
 
 def _read_lines(
-    page: PageObject, number: int, *, detect_columns: bool = False
+    page: PageObject,
+    number: int,
+    *,
+    detect_columns: bool = False,
+    footers: set[str] | None = None,
 ) -> tuple[str, ...]:
     stream = page.get_contents()
     if stream is not None:
@@ -90,10 +96,22 @@ def _read_lines(
             return
         x = tm[4] * cm[0] + tm[5] * cm[2] + cm[4]
         y = round(tm[4] * cm[1] + tm[5] * cm[3] + cm[5])
-        left, right = spans.get(y, (x, x))
-        spans[y] = min(left, x), max(right, x)
+        if detect_columns:
+            left, right = spans.get(y, (x, x))
+            spans[y] = min(left, x), max(right, x)
+        if (
+            footers is not None
+            and not page.rotation
+            and float(page.cropbox.bottom)
+            <= y
+            <= float(page.cropbox.bottom) + float(page.cropbox.height) * 0.10
+            and (label := printed_footer_label(text))
+        ):
+            footers.add(label)
 
-    text = page.extract_text(visitor_text=record if detect_columns else None)
+    text = page.extract_text(
+        visitor_text=record if detect_columns or footers is not None else None
+    )
     if detect_columns:
         gap = float(page.cropbox.width) * 0.30
         if sum(right - left >= gap for left, right in spans.values()) >= 2:
@@ -132,6 +150,7 @@ def iter_pdf_pages(
     recognize_emphasis: Callable[[int], OcrPage] | None = None,
     positioned: bool = False,
     detect_columns: bool = False,
+    include_source_labels: bool = False,
 ) -> Iterator[tuple[str, ...] | OcrPage]:
     with _read_pdf(source) as reader:
         numbers = (
@@ -141,22 +160,49 @@ def iter_pdf_pages(
         )
         if selected_pages:
             _page_at(reader, selected_pages[-1])
+        labels = (
+            reader.page_labels
+            if include_source_labels and "/PageLabels" in reader.root_object
+            else ()
+        )
         for number in numbers:
+            metadata = labels[number - 1].strip() if labels else None
+            if metadata and (len(metadata) > 24 or not metadata.isprintable()):
+                metadata = None
             if positioned and recognize is not None:
-                yield recognize(number)
-                continue
-            try:
-                lines = _read_lines(
-                    _page_at(reader, number), number, detect_columns=detect_columns
-                )
-            except OcrRequired:
-                if recognize is None:
-                    raise
-                yield recognize(number)
+                page = recognize(number)
             else:
-                if recognize_emphasis and any(
-                    has_source_reference(line) for line in lines
-                ):
-                    yield recognize_emphasis(number)
+                footers = set() if include_source_labels else None
+                try:
+                    lines = _read_lines(
+                        _page_at(reader, number),
+                        number,
+                        detect_columns=detect_columns,
+                        footers=footers,
+                    )
+                except OcrRequired:
+                    if recognize is None:
+                        raise
+                    page = recognize(number)
                 else:
-                    yield lines
+                    if recognize_emphasis and any(
+                        has_source_reference(line) for line in lines
+                    ):
+                        page = recognize_emphasis(number)
+                    elif include_source_labels:
+                        label = next(iter(footers)) if len(footers) == 1 else None
+                        if label and lines[-1] == label:
+                            lines = lines[:-1]
+                        page = OcrPage(
+                            number,
+                            tuple((OcrWord(line, False),) for line in lines),
+                            source_label=label,
+                        )
+                    else:
+                        yield lines
+                        continue
+            yield (
+                replace(page, source_label=metadata)
+                if metadata and not page.source_label
+                else page
+            )

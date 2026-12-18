@@ -19,6 +19,7 @@ from docx.text.paragraph import Paragraph
 from docx.text.run import Run
 from lxml.etree import XMLSyntaxError
 
+from src.adapters.exercises import PROBLEM
 from src.adapters.reading_aids import ReadingAnalysisUnavailable, apply_reading_aids
 from src.adapters.word_arcs import clear_arc_marks
 from src.adapters.word_colors import apply_grayscale_text
@@ -27,6 +28,8 @@ from src.adapters.word_exercises import (
     ExerciseLayout,
     exercise_groups,
     mark_exercises,
+    mark_native_exercise_starts,
+    mark_planned_breaks,
     text_layout,
 )
 from src.adapters.word_layout import (
@@ -36,6 +39,7 @@ from src.adapters.word_layout import (
     fit_native_content,
     limit_native_exercises,
 )
+from src.adapters.word_pagination import mark_source_pages
 from src.adapters.word_tables import REVIEW_TABLE, adapt_native_tables, adapt_table
 from src.domain.ocr import OcrPage, OcrParagraph, OcrTable, OcrWord, SourceFigure
 from src.domain.profiles import ProfileSettings
@@ -100,7 +104,11 @@ class WordFormatter:
         _apply_transcriber_note(document, None)
         apply_page_layout(document, settings.page_layout)
         if settings.max_exercises_per_page is not None:
-            limit_native_exercises(document, settings.max_exercises_per_page)
+            mark_native_exercise_starts(document)
+            mark_planned_breaks(
+                document,
+                limit_native_exercises(document, settings.max_exercises_per_page),
+            )
         if settings.replaces_source_emphasis or settings.bold:
             adapt_source_emphasis(document, settings)
         self._apply_typography(document, settings)
@@ -126,80 +134,72 @@ class WordFormatter:
         section.top_margin = Pt(36)
         section.bottom_margin = Pt(36)
         apply_page_layout(document, settings.page_layout)
-        paginated = False
+        _create_pedagogical_styles(document, settings)
         check_emphasis = settings.replaces_source_emphasis or settings.bold
         tables = []
         exercise_layouts = []
-        for page_index, lines in enumerate(pages):
-            text_paragraphs = []
-            previous = document.element.body.sectPr.getprevious()
-            source_number = (
-                lines.number if isinstance(lines, OcrPage) else page_index + 1
+        source_bounds = []
+        planned_breaks = []
+        body = document.element.body
+        for page_index, page in enumerate(pages):
+            if not isinstance(page, OcrPage):
+                page = OcrPage(
+                    page_index + 1, tuple((OcrWord(line, False),) for line in page)
+                )
+            if page_index:
+                section = document.add_section(WD_SECTION.NEW_PAGE)
+            section.footer.is_linked_to_previous = False
+            footer = section.footer.paragraphs[0]
+            footer.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+            label = (
+                f"Manuel {page.source_label}"
+                if page.source_label
+                else f"Source PDF {page.number}"
             )
-            if isinstance(lines, OcrPage):
-                paginated = paginated or bool(
-                    lines.exercises
-                    or settings.page_layout == "double_a5"
-                    or lines.source_label
-                    or settings.max_exercises_per_page
+            footer.add_run(f"{label}  •  Adaptation ")
+            field = OxmlElement("w:fldSimple")
+            field.set(qn("w:instr"), "PAGE")
+            footer._p.append(field)
+            section.bottom_margin = Mm(23)
+            previous = body.sectPr.getprevious()
+            if page.paragraphs:
+                page_tables = _append_structured_page(
+                    document,
+                    page,
+                    settings,
+                    exercise_layouts,
+                    planned_breaks,
                 )
-                if paginated:
-                    if page_index:
-                        section = document.add_section(WD_SECTION.NEW_PAGE)
-                    section.footer.is_linked_to_previous = False
-                    footer = section.footer.paragraphs[0]
-                    footer.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-                    footer.add_run(
-                        f"Manuel {lines.source_label or lines.number}  •  Adaptation "
-                    )
-                    field = OxmlElement("w:fldSimple")
-                    field.set(qn("w:instr"), "PAGE")
-                    footer._p.append(field)
-                    section.bottom_margin = Mm(23)
-                if lines.paragraphs is not None:
-                    page_tables = _append_structured_page(
-                        document,
-                        lines,
-                        settings,
-                        exercise_layouts,
-                        new_page=page_index > 0 and not paginated,
-                    )
-                    tables.extend((source_number, table) for table in page_tables)
-                else:
-                    text_paragraphs = _append_ocr_content(
-                        document,
-                        lines,
-                        new_page=page_index > 0 and not paginated,
-                        maximum=settings.max_exercises_per_page,
-                    )
+                tables.extend((page.number, table) for table in page_tables)
             else:
-                maximum = settings.max_exercises_per_page
-                breaks = (
-                    set(exercise_starts(lines)[maximum::maximum])
-                    if maximum is not None
-                    else set()
+                text_paragraphs = _append_ocr_content(
+                    document,
+                    page,
+                    maximum=settings.max_exercises_per_page,
+                    planned_breaks=planned_breaks,
                 )
-                for line_index, line in enumerate(lines):
-                    paragraph = document.add_paragraph(line)
-                    text_paragraphs.append(paragraph)
-                    if line_index in breaks or (page_index > 0 and line_index == 0):
-                        paragraph.paragraph_format.page_break_before = True
-            if text_paragraphs and (
-                layout := text_layout(source_number, text_paragraphs)
-            ):
-                exercise_layouts.append(layout)
+                if layout := text_layout(page.number, text_paragraphs):
+                    exercise_layouts.append(layout)
+                    for group in layout.groups:
+                        opening = text_paragraphs[group.start]
+                        opening.style = (
+                            EXERCISE_STYLE
+                            if PROBLEM.match(opening.text)
+                            else STATEMENT_STYLE
+                        )
+                        for paragraph in text_paragraphs[group.start + 1 : group.end]:
+                            if paragraph.text.rstrip().endswith("?"):
+                                paragraph.style = QUESTION_STYLE
+            first = previous.getnext() if previous is not None else body[0]
+            source_bounds.append((page.number, first, body.sectPr.getprevious()))
             if check_emphasis:
-                elements = (
-                    previous.itersiblings()
-                    if previous is not None
-                    else document.element.body
-                )
+                elements = previous.itersiblings() if previous is not None else body
                 needs_review = adapt_source_emphasis(
                     document, settings, elements=elements, native_word=False
                 )
                 if needs_review and on_review is not None:
-                    on_review(source_number, REVIEW_EMPHASIS)
-        self._apply_typography(document, settings)
+                    on_review(page.number, REVIEW_EMPHASIS)
+        self._apply_typography(document, settings, pedagogical_styles=True)
         replacements = {}
         for number, table in tables:
             previous, following = table._tbl.getprevious(), table._tbl.getnext()
@@ -218,10 +218,17 @@ class WordFormatter:
             if needs_review and on_review is not None:
                 on_review(number, REVIEW_TABLE)
         mark_exercises(document, exercise_layouts, replacements)
+        mark_source_pages(document, source_bounds, replacements)
+        mark_planned_breaks(document, planned_breaks)
         return self._save_document(document, settings)
 
     @staticmethod
-    def _apply_typography(document: WordDocument, settings: ProfileSettings) -> None:
+    def _apply_typography(
+        document: WordDocument,
+        settings: ProfileSettings,
+        *,
+        pedagogical_styles: bool = False,
+    ) -> None:
         clear_arc_marks(document)
         _apply_transcriber_note(document, settings.transcriber_note)
         parts = [document.part]
@@ -233,9 +240,13 @@ class WordFormatter:
         for part in parts:
             for element in part.element.iter(qn("w:p")):
                 paragraph = Paragraph(element, document)
-                paragraph.paragraph_format.line_spacing = (
-                    1 if element.xpath(".//w:drawing") else settings.line_spacing
+                styled = (
+                    pedagogical_styles and paragraph.style.name in PEDAGOGICAL_STYLES
                 )
+                if element.xpath(".//w:drawing"):
+                    paragraph.paragraph_format.line_spacing = 1
+                elif not styled:
+                    paragraph.paragraph_format.line_spacing = settings.line_spacing
                 if settings.grayscale:
                     for image in element.xpath(".//a:blip"):
                         image.append(OxmlElement("a:grayscl"))
@@ -250,6 +261,10 @@ class WordFormatter:
                     for run in runs:
                         if not run.text:
                             continue
+                        if styled:
+                            if settings.bold and run.bold is False:
+                                run.bold = None
+                            continue
                         run.font.size = Pt(size)
                         if settings.bold:
                             run.bold = True
@@ -263,7 +278,9 @@ class WordFormatter:
                             run.font.small_caps = False
                             run.font.all_caps = True
                         if settings.letter_spacing is not None:
-                            _set_letter_spacing(run, settings.letter_spacing)
+                            _set_letter_spacing(
+                                run._element.get_or_add_rPr(), settings.letter_spacing
+                            )
 
         if settings.grayscale:
             apply_grayscale_text(document, [part.element for part in parts])
@@ -305,6 +322,41 @@ def _apply_transcriber_note(document: WordDocument, note: str | None) -> None:
 
 TITLE_STYLE = "Titre de leçon"
 SECTION_STYLE = "Rubrique d’adaptation"
+EXERCISE_STYLE = "Exercice"
+STATEMENT_STYLE = "Énoncé"
+QUESTION_STYLE = "Question"
+ANSWER_STYLE = "Réponse"
+PEDAGOGICAL_STYLES = {
+    TITLE_STYLE: "Heading 1",
+    SECTION_STYLE: "Heading 2",
+    EXERCISE_STYLE: SECTION_STYLE,
+    STATEMENT_STYLE: "Normal",
+    QUESTION_STYLE: "Normal",
+    ANSWER_STYLE: "Normal",
+}
+
+
+def _create_pedagogical_styles(document, settings):
+    for name, base in PEDAGOGICAL_STYLES.items():
+        style = document.styles.add_style(name, WD_STYLE_TYPE.PARAGRAPH)
+        style.base_style = document.styles[base]
+        style.font.name = settings.font
+        style.font.size = Pt(
+            settings.heading_font_size or settings.font_size
+            if name == TITLE_STYLE
+            else settings.font_size
+        )
+        style.paragraph_format.line_spacing = settings.line_spacing
+        if settings.bold and base == "Normal":
+            style.font.bold = True
+        if settings.uppercase and base != SECTION_STYLE:
+            style.font.all_caps = True
+        if settings.letter_spacing is not None:
+            _set_letter_spacing(style.element.get_or_add_rPr(), settings.letter_spacing)
+    title = document.styles[TITLE_STYLE]
+    title.font.color.rgb = RGBColor.from_string("FFFFFF")
+    title.paragraph_format.space_before = Pt(0)
+    document.styles[SECTION_STYLE].font.color.rgb = RGBColor.from_string("0070C0")
 
 
 def _append_structured_page(
@@ -312,21 +364,17 @@ def _append_structured_page(
     page: OcrPage,
     settings: ProfileSettings,
     exercise_layouts: list[ExerciseLayout],
-    *,
-    new_page: bool,
+    planned_breaks: list[tuple[Paragraph, bool]],
 ) -> list[Table]:
     maximum = settings.max_exercises_per_page
     black_title_banner = settings.black_title_banner
     tables = []
-    if TITLE_STYLE not in document.styles:
-        title = document.styles.add_style(TITLE_STYLE, WD_STYLE_TYPE.PARAGRAPH)
-        title.base_style = document.styles["Heading 1"]
-        title.font.color.rgb = RGBColor.from_string("FFFFFF")
-        title.paragraph_format.space_before = Pt(0)
-        section = document.styles.add_style(SECTION_STYLE, WD_STYLE_TYPE.PARAGRAPH)
-        section.base_style = document.styles["Heading 2"]
-        section.font.color.rgb = RGBColor.from_string("0070C0")
-    styles = {"title": TITLE_STYLE, "section": SECTION_STYLE}
+    styles = {
+        "title": TITLE_STYLE,
+        "section": SECTION_STYLE,
+        "instruction": STATEMENT_STYLE,
+        "answer": ANSWER_STYLE,
+    }
     previous = None
     groups = exercise_groups(page)
     joined = {i for exercise in groups for i in range(exercise.begin, exercise.end - 1)}
@@ -351,10 +399,13 @@ def _append_structured_page(
             and blocks[group.start].role == "section"
         }
     for index, content in enumerate(blocks):
-        force_break = index in breaks or (index == 0 and new_page)
+        force_break = index in breaks
         if isinstance(content, OcrTable):
             if force_break:
-                document.add_paragraph().paragraph_format.page_break_before = True
+                spacer = document.add_paragraph()
+                spacer.paragraph_format.page_break_before = True
+                if maximum is not None:
+                    planned_breaks.append((spacer, True))
             table = _append_table(document, content)
             tables.append(table)
             elements.append(table._tbl)
@@ -366,6 +417,8 @@ def _append_structured_page(
             paragraph = document.add_paragraph()
             if force_break:
                 paragraph.paragraph_format.page_break_before = True
+                if maximum is not None:
+                    planned_breaks.append((paragraph, False))
             _append_picture(document, paragraph, content)
             if previous is not None and content.width_points <= 70:
                 measure = re.search(
@@ -388,7 +441,13 @@ def _append_structured_page(
             elements.append(paragraph._p)
             previous = paragraph
             continue
-        paragraph = document.add_paragraph(style=styles.get(content.role))
+        style = styles.get(content.role)
+        text = " ".join(word.text for word in content.words)
+        if content.role == "section" and PROBLEM.match(text):
+            style = EXERCISE_STYLE
+        elif content.role == "body" and text.endswith("?"):
+            style = QUESTION_STYLE
+        paragraph = document.add_paragraph(style=style)
         elements.append(paragraph._p)
         previous = paragraph
         if page.exercises:
@@ -396,6 +455,8 @@ def _append_structured_page(
             paragraph.paragraph_format.keep_with_next = index in joined
         if force_break:
             paragraph.paragraph_format.page_break_before = True
+            if maximum is not None:
+                planned_breaks.append((paragraph, False))
         if content.role == "title":
             shading = OxmlElement("w:shd")
             shading.set(qn("w:fill"), "000000" if black_title_banner else "0070C0")
@@ -465,7 +526,11 @@ def _append_words(paragraph: Paragraph, words: tuple[OcrWord, ...]) -> None:
 
 
 def _append_ocr_content(
-    document: WordDocument, page: OcrPage, *, new_page: bool, maximum: int | None = None
+    document: WordDocument,
+    page: OcrPage,
+    *,
+    maximum: int | None,
+    planned_breaks: list[tuple[Paragraph, bool]],
 ) -> list[Paragraph]:
     figures = iter(
         sorted(page.figures, key=lambda figure: (figure.box.top, figure.box.left))
@@ -477,8 +542,6 @@ def _append_ocr_content(
     def add_paragraph() -> Paragraph:
         nonlocal previous
         paragraph = document.add_paragraph()
-        if previous is None and new_page:
-            paragraph.paragraph_format.page_break_before = True
         previous = paragraph
         paragraphs.append(paragraph)
         return paragraph
@@ -511,6 +574,7 @@ def _append_ocr_content(
         paragraph = add_paragraph()
         if index in breaks:
             paragraph.paragraph_format.page_break_before = True
+            planned_breaks.append((paragraph, False))
         _append_words(paragraph, words)
     while next_figure is not None:
         append_figure(next_figure, followed_by_text=False)
@@ -558,8 +622,7 @@ def _latin_font(properties: CT_RPr | None) -> str | None:
     )
 
 
-def _set_letter_spacing(run: Run, points: int) -> None:
-    properties = run._element.get_or_add_rPr()
+def _set_letter_spacing(properties: CT_RPr, points: int) -> None:
     spacing = properties.find(qn("w:spacing"))
     if spacing is None:
         spacing = OxmlElement("w:spacing")

@@ -7,6 +7,7 @@ from io import BytesIO
 from PIL import Image
 
 from src.adapters.ollama_layout import Block, _box
+from src.adapters.pdf_heading import printed_footer_label
 from src.adapters.pdf_native import NativeLayer
 from src.adapters.surya_reader import _figure
 from src.domain.ocr import (
@@ -238,7 +239,15 @@ def _ordered_groups(chunks):
 
 
 def group_exercises(page: OcrPage) -> OcrPage:
-    blocks = _prepare(page.paragraphs or ())
+    blocks = _prepare(
+        block
+        for block in (page.paragraphs or ())
+        if not (
+            isinstance(block, OcrParagraph)
+            and block.label == "PageFooter"
+            and printed_footer_label(_text(block))
+        )
+    )
     chunks = []
     for i, block in enumerate(blocks):
         text = _text(block)
@@ -370,7 +379,7 @@ def fuse_native(
     remaining = set(range(len(words)))
     selected = [[] for _ in zones]
     alerts = list(layout.alerts)
-    source_label = None
+    source_labels = set()
     with Image.open(BytesIO(image)) as raster:
         width, height = raster.size
         # A token belongs to one region. Prefer the tighter region on overlaps.
@@ -427,12 +436,11 @@ def fuse_native(
                 result.append(block)
                 continue
             hint = _text(block)
-            if block.label == "PageFooter" and hint.isdigit():
-                source_label = (
-                    items[0].text
-                    if len(items) == 1 and items[0].text.isdigit()
-                    else hint
+            if block.label == "PageFooter" and (label := printed_footer_label(hint)):
+                native_label = (
+                    printed_footer_label(items[0].text) if len(items) == 1 else None
                 )
+                source_labels.add(native_label or label)
                 continue
             if not items:
                 result.append(block)
@@ -605,6 +613,6 @@ def fuse_native(
             figures=tuple(p for p in result if isinstance(p, SourceFigure)),
             alerts=tuple(dict.fromkeys(alerts)),
             needs_layout_review=layout.needs_layout_review or bool(alerts),
-            source_label=source_label,
+            source_label=next(iter(source_labels)) if len(source_labels) == 1 else None,
         )
     )

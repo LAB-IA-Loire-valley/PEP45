@@ -400,7 +400,9 @@ def apply_reading_aids(document, paragraphs, settings, uses_script):
     protected_exercise = False
     for paragraph in paragraphs:
         text = paragraph.text
-        if paragraph.style.name.startswith(("Heading", "Titre", "Rubrique")):
+        if paragraph.style.name == "Exercice" or paragraph.style.name.startswith(
+            ("Heading", "Titre", "Rubrique")
+        ):
             protected_exercise = False
             continue
         if _EXERCISE.match(text):

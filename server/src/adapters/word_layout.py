@@ -103,10 +103,15 @@ def exercise_starts(texts) -> tuple[int, ...]:
     return tuple(starts)
 
 
-def limit_native_exercises(document: Document, maximum: int) -> None:
+def limit_native_exercises(document: Document, maximum: int):
     paragraphs = document.paragraphs
     starts = exercise_starts(paragraph.text for paragraph in paragraphs)
+    planned = []
     for index in starts[maximum::maximum]:
-        paragraphs[index].paragraph_format.page_break_before = True
+        paragraph = paragraphs[index]
+        if paragraph.paragraph_format.page_break_before is not True:
+            paragraph.paragraph_format.page_break_before = True
+            planned.append((paragraph, False))
         if index:
             paragraphs[index - 1].paragraph_format.keep_with_next = False
+    return planned

@@ -7,6 +7,7 @@ from pathlib import Path
 from lxml import etree, html
 from PIL import Image
 
+from src.adapters.pdf_heading import printed_footer_label
 from src.domain.ocr import (
     OcrError,
     OcrPage,
@@ -177,6 +178,7 @@ def parse_surya_page(
     review = False
     has_title = False
     number = None
+    footers = set()
     with Image.open(BytesIO(image)) as raster:
         for entry in prediction["blocks"]:
             if not isinstance(entry, dict) or entry.get("error"):
@@ -248,6 +250,8 @@ def parse_surya_page(
             text = " ".join(node.text_content().split())
             if not text:
                 continue
+            if label == "PageFooter" and (footer := printed_footer_label(text)):
+                footers.add(footer)
             if (
                 label == "PageHeader"
                 and box.top < raster.height * 0.16
@@ -277,4 +281,5 @@ def parse_surya_page(
         number if has_title else None,
         review,
         alerts=tuple(dict.fromkeys(alerts)),
+        source_label=next(iter(footers)) if len(footers) == 1 else None,
     )

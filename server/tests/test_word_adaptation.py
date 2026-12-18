@@ -10,7 +10,7 @@ from docx.oxml.ns import qn
 from docx.shared import RGBColor
 
 from src.adapters.word import WordFormatter
-from src.domain.ocr import OcrPage, OcrParagraph, OcrWord
+from src.domain.ocr import Exercise, OcrPage, OcrParagraph, OcrWord, SourceBox
 from src.domain.profiles import ProfileSettings
 
 DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -56,6 +56,44 @@ def test_profile_can_choose_an_editable_black_title_banner(profile_settings):
     assert paragraph._element.pPr.find(qn("w:shd")).get(qn("w:fill")) == "000000"
     assert all(run.font.all_caps for run in paragraph.runs)
     assert str(paragraph.style.font.color.rgb) == "FFFFFF"
+
+
+def test_pedagogical_paragraphs_inherit_editable_word_styles(profile_settings):
+    blocks = (
+        OcrParagraph((OcrWord("Les mesures", False),), "title"),
+        OcrParagraph((OcrWord("Je m’entraîne", False),), "section"),
+        OcrParagraph((OcrWord("Exercice 1", False),), "section"),
+        OcrParagraph((OcrWord("Observe les graduations.", False),), "instruction"),
+        OcrParagraph(
+            (OcrWord("Quelle quantité lis-tu ?", False, source_underline=True),)
+        ),
+        OcrParagraph((OcrWord("________ cL", False),), "answer"),
+    )
+    page = OcrPage(
+        1, (), paragraphs=blocks, exercises=(Exercise(2, 6, SourceBox(0, 0, 5, 5), 1),)
+    )
+    profile = ProfileSettings(
+        **profile_settings, heading_font_size=26, letter_spacing=1
+    )
+    result = Document(BytesIO(WordFormatter().format_text_pages([page], profile)))
+    assert [paragraph.style.name for paragraph in result.paragraphs] == [
+        "Titre de leçon",
+        "Rubrique d’adaptation",
+        "Exercice",
+        "Énoncé",
+        "Question",
+        "Réponse",
+    ]
+    for paragraph in result.paragraphs:
+        assert paragraph.style.font.name == "Luciole"
+        assert paragraph.style.paragraph_format.line_spacing == 1.5
+        assert paragraph.paragraph_format.line_spacing is None
+        assert all(
+            run.font.name is None and run.font.size is None for run in paragraph.runs
+        )
+    assert result.paragraphs[0].style.font.size.pt == 26
+    assert result.paragraphs[3].style.font.size.pt == 22
+    assert result.paragraphs[4].runs[0].underline is True
 
 
 @pytest.mark.parametrize("enabled", [True, False])
