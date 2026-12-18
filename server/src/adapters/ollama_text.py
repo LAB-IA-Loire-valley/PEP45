@@ -6,7 +6,8 @@ from collections.abc import Callable
 from dataclasses import replace
 
 from src.adapters.ollama_layout import _box
-from src.domain.ocr import OcrPage, OcrParagraph, OcrWord
+from src.adapters.source_reading import REVIEW_SOURCE_INK, corrected_word
+from src.domain.ocr import OcrPage, OcrParagraph
 
 logger = logging.getLogger(__name__)
 MAX_INSTRUCTIONS = 24
@@ -155,6 +156,7 @@ class OllamaInstructionAdapter:
         review = page.needs_layout_review or len(sources) > MAX_INSTRUCTIONS
         seen = set()
         count = 0
+        alerts = list(page.alerts)
         for item in proposal["consignes"]:
             index = item.get("bloc") if isinstance(item, dict) else None
             raw = item.get("texte") if isinstance(item, dict) else None
@@ -175,9 +177,10 @@ class OllamaInstructionAdapter:
                 review = True
                 continue
             block = blocks[index - 1]
-            blocks[index - 1] = replace(
-                block, words=(OcrWord(text, False, _box(block)),)
-            )
+            word, dropped = corrected_word(block.words, text)
+            if dropped:
+                alerts.append(REVIEW_SOURCE_INK)
+            blocks[index - 1] = replace(block, words=(replace(word, box=_box(block)),))
             count += 1
         logger.info(
             "LLM texte %s, page %s : %s consigne(s) reformulée(s).",
@@ -185,4 +188,9 @@ class OllamaInstructionAdapter:
             page.number,
             count,
         )
-        return replace(page, paragraphs=tuple(blocks), needs_layout_review=review)
+        return replace(
+            page,
+            paragraphs=tuple(blocks),
+            needs_layout_review=review,
+            alerts=tuple(dict.fromkeys(alerts)),
+        )

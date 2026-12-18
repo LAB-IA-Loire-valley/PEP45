@@ -5,13 +5,13 @@ from contextlib import closing
 from ctypes import byref, c_uint
 from pathlib import Path
 
-from pypdf import PdfWriter
+from pypdf import PdfReader, PdfWriter
 from pypdf.generic import DecodedStreamObject
 from pypdfium2 import PdfDocument, raw
 
 from src.domain.reading import LineMarking
 
-_PAGINATION = re.compile(r"^Manuel.+?•Adaptation", re.I)
+_PAGINATION = re.compile(r"^(?:Manuel|SourcePDF).+?[•·]Adaptation\d+$", re.I)
 
 
 def _bounds(row):
@@ -107,6 +107,51 @@ def _background(row, rgb):
     )
 
 
+def _ink_ranges(source):
+    with PdfReader(source) as reader:
+        marks = {}
+        for key, entry in reader.named_destinations.items():
+            name = key.lstrip("/")
+            if (
+                name.startswith("PepLineInk")
+                and entry.left is not None
+                and entry.top is not None
+            ):
+                marks[name] = (
+                    reader.get_destination_page_number(entry),
+                    float(entry.left),
+                    float(entry.top),
+                )
+    return [
+        (start, marks[name[:-1] + "E"])
+        for name, start in marks.items()
+        if name.endswith("B") and name[:-1] + "E" in marks
+    ]
+
+
+def _protected(item, page_number, center, ranges):
+    left, bottom, right, top = item.get_bounds()
+    height = top - bottom
+    column = left >= center
+    order = page_number, column
+    for (first, x1, y1), (last, x2, y2) in ranges:
+        start, end = (first, x1 >= center), (last, x2 >= center)
+        if not start <= order <= end:
+            continue
+        if order == start and (
+            bottom > y1 + 1
+            or (top + height * 0.85 >= y1 >= bottom - 1 and right <= x1 + 0.4)
+        ):
+            continue
+        if order == end and (
+            top + height * 0.85 < y2
+            or (top + height * 0.85 >= y2 >= bottom - 1 and left >= x2 - 0.4)
+        ):
+            continue
+        return True
+    return False
+
+
 def mark_rendered_lines(
     source: Path,
     target: Path,
@@ -116,11 +161,16 @@ def mark_rendered_lines(
     grayscale: bool = False,
 ):
     palette = [_color(color, grayscale) for color in settings.palette]
+    ranges = _ink_ranges(source) if settings.mode == "color" else ()
     backgrounds = []
     with PdfDocument(source) as pdf:
-        for page in pdf:
+        for page_number, page in enumerate(pdf):
             boxes = []
             changed = False
+            center = page.get_width() / 2 if double_a5 else float("inf")
+            protected = [
+                pair for pair in ranges if pair[0][0] <= page_number <= pair[1][0]
+            ]
             try:
                 with closing(page.get_textpage()) as textpage:
                     for column in _lines(page, textpage, double_a5):
@@ -130,7 +180,9 @@ def mark_rendered_lines(
                                 boxes.append(_background(row, rgb))
                                 continue
                             for *_, item in row:
-                                if _plain_ink(item):
+                                if _plain_ink(item) and not _protected(
+                                    item, page_number, center, protected
+                                ):
                                     changed |= bool(
                                         raw.FPDFPageObj_SetFillColor(
                                             item.raw, *rgb, 255

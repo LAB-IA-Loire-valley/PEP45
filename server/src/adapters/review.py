@@ -19,11 +19,17 @@ from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 from pypdfium2 import PdfDocument
 
+from src.adapters.fonts import resolve_font
 from src.adapters.job_files import JobFiles
 from src.adapters.pdf_line_marking import mark_rendered_lines
 from src.adapters.pdf_reading_arcs import draw_reading_arcs
 from src.adapters.pdf_tables import check_table_render, document_for_table_review
 from src.adapters.reading_aids import unresolved_words
+from src.adapters.source_reading import (
+    REVIEW_SOURCE_INK,
+    REVIEW_SOURCE_SCRIPT,
+    corrected_word,
+)
 from src.adapters.word import InvalidDocument, WordFormatter
 from src.adapters.word_arcs import document_for_arc_render
 from src.adapters.word_emphasis import REVIEW_EMPHASIS
@@ -36,6 +42,7 @@ from src.adapters.word_exercises import (
     rendered_units,
 )
 from src.adapters.word_pagination import rendered_source_pages, source_page_numbers
+from src.adapters.word_reading_ink import document_for_line_ink
 from src.domain.ocr import OcrPage, OcrParagraph, OcrWord, SourceFigure
 from src.domain.profiles import Profile
 from src.domain.reading import LineMarking
@@ -60,7 +67,17 @@ def split_exercise(text, rendered):
     )
 
 
-def _convert_word(path, work, converter, *, arcs, inspect_tables, named_marks):
+def _convert_word(
+    path,
+    work,
+    converter,
+    *,
+    arcs,
+    inspect_tables,
+    named_marks,
+    protect_ink,
+    preserve_source,
+):
     work.mkdir()
     document, markers = document_for_arc_render(path) if arcs else (None, {})
     words = ()
@@ -72,6 +89,13 @@ def _convert_word(path, work, converter, *, arcs, inspect_tables, named_marks):
         document = table_document or document
         if incomplete:
             warning = "Certaines cellules demandent un contrôle visuel."
+    if protect_ink:
+        guarded = document_for_line_ink(
+            BytesIO(document) if document is not None else path, preserve_source
+        )
+        if guarded is not None:
+            document = guarded
+            named_marks = True
     source = path
     if document is not None:
         source = work / "apercu.docx"
@@ -216,6 +240,7 @@ def render_document(
     exercise_alerts: dict[int, list[str]] | None = None,
     source_pages: dict[int, list[int]] | None = None,
     max_exercises: int | None = None,
+    preserve_source: bool = False,
 ):
     converter = shutil.which("libreoffice")
     if not converter:
@@ -239,6 +264,8 @@ def render_document(
                     arcs=arcs,
                     inspect_tables=table_alerts is not None,
                     named_marks=bool(exercises or sources),
+                    protect_ink=bool(lines and lines.mode == "color"),
+                    preserve_source=preserve_source,
                 )
 
             if exercises:
@@ -295,15 +322,12 @@ def render_document(
             JobFiles._write(path.with_suffix(".pdf"), rendered.read_bytes())
             if variant is not None:
                 JobFiles._write(path, variant.read_bytes())
-        if shutil.which("fc-match"):
-            actual = subprocess.check_output(
-                ["fc-match", "-f", "%{family}", font], text=True, timeout=5
+        match = resolve_font(font)
+        if match and not match.exact:
+            message = (
+                f"Aperçu en {match.family}. Vérifier la pagination en {font} dans Word."
             )
-            if font.casefold() not in actual.casefold().split(","):
-                message = (
-                    f"Aperçu en {actual}. Vérifier la pagination en {font} dans Word."
-                )
-                warning = " ".join(filter(None, (warning, message)))
+            warning = " ".join(filter(None, (warning, message)))
         return pages, warning
     except Exception as error:
         logger.warning("Rendu du Word indisponible (%s).", type(error).__name__)
@@ -353,11 +377,14 @@ class Review:
         if not edits:
             return page
         blocks = list(page.paragraphs or (OcrParagraph(row) for row in page.lines))
+        alerts = list(page.alerts)
         for index, text in edits.items():
             block = blocks[int(index)]
-            blocks[int(index)] = replace(
-                block, words=(OcrWord(text, False, block.words[0].box),)
-            )
+            word, dropped = corrected_word(block.words, text)
+            blocks[int(index)] = replace(block, words=(word,))
+            if dropped:
+                alerts.append(REVIEW_SOURCE_INK)
+        page = replace(page, alerts=tuple(dict.fromkeys(alerts)))
         if page.paragraphs is None:
             return replace(page, lines=tuple(p.words for p in blocks))
         return replace(page, paragraphs=tuple(blocks))
@@ -467,6 +494,7 @@ class Review:
             exercise_alerts=exercise_alerts,
             source_pages=source_pages,
             max_exercises=profile.max_exercises_per_page,
+            preserve_source=bool(aids and aids.preserve_source),
             **({"table_alerts": table_alerts} if profile.fit_tables else {}),
         )
         state.update(
@@ -474,7 +502,11 @@ class Review:
         )
         for n in state["pages"]:
             page = self.read_page(state, n)
-            issues = list(page.alerts)
+            issues = [
+                alert
+                for alert in page.alerts
+                if alert != REVIEW_SOURCE_INK or aids and aids.preserve_source
+            ]
             if page.needs_layout_review and not issues:
                 issues.append("Vérifier la disposition des blocs et les consignes.")
             if n in state.get("emphasis_reviews", ()):
@@ -497,21 +529,56 @@ class Review:
                 for w in b.words
             ):
                 issues.append("Relire les mots surlignés.")
-            if aids:
-                sample = " ".join(
-                    w.text
+            text_blocks = [
+                " ".join(w.text for w in b.words)
+                for b in blocks
+                if isinstance(b, OcrParagraph)
+            ]
+            if profile.preserve_script:
+                if page.raster_text:
+                    issues.append(REVIEW_SOURCE_SCRIPT)
+                script = {
+                    span.family
                     for b in blocks
                     if isinstance(b, OcrParagraph)
                     for w in b.words
-                )
-                unresolved = unresolved_words(sample, aids)
-                if unresolved:
-                    issues.append(
-                        "Aides à la lecture · vérifier « "
-                        + " », « ".join(unresolved[:5])
-                        + " »."
+                    for span in w.source_spans
+                    if span.family
+                }
+                for family in sorted(script):
+                    match = resolve_font(family)
+                    if not match or not match.exact:
+                        issues.append(
+                            f"Écriture script · police « {family} » à vérifier dans le rendu."
+                        )
+            if aids:
+                sample = " ".join(text_blocks)
+                for index, block in enumerate(blocks, 1):
+                    if not isinstance(block, OcrParagraph):
+                        continue
+                    unresolved = unresolved_words(
+                        " ".join(w.text for w in block.words), aids
                     )
-                if aids.preserve_source:
+                    if unresolved:
+                        issues.append(
+                            f"Aides à la lecture · bloc {index}, vérifier « "
+                            + " », « ".join(unresolved[:5])
+                            + " »."
+                        )
+                if (
+                    aids.preserve_source
+                    and re.search(
+                        r"\ben (?:rouge|vert|bleu|jaune|orange|violet|rose|gris)\b",
+                        sample,
+                        re.I,
+                    )
+                    and not any(
+                        w.source_spans or w.color
+                        for b in blocks
+                        if isinstance(b, OcrParagraph)
+                        for w in b.words
+                    )
+                ):
                     issues.append(
                         "Aides à la lecture · comparer le codage couleur avec le PDF d’origine."
                     )

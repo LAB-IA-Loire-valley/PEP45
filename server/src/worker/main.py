@@ -99,6 +99,10 @@ def process_next_job(
     positioned = (
         simplify
         or detect_emphasis
+        or claim.profile.preserve_script
+        or bool(
+            claim.profile.reading_aids and claim.profile.reading_aids.preserve_source
+        )
         or claim.profile.fit_tables
         or claim.profile.table_border_width is not None
     )
@@ -191,6 +195,11 @@ def process_next_job(
                     lines=aids.lines if aids else None,
                     double_a5=claim.profile.page_layout == "double_a5",
                     grayscale=claim.profile.grayscale,
+                    **(
+                        {"preserve_source": True}
+                        if aids and aids.preserve_source
+                        else {}
+                    ),
                     **(
                         {"table_alerts": table_alerts}
                         if claim.profile.fit_tables

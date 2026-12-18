@@ -1,6 +1,7 @@
 """Enumerate locally installed font families without a network dependency."""
 
 import subprocess
+from dataclasses import dataclass
 from functools import lru_cache
 
 
@@ -31,17 +32,43 @@ def list_fonts():
     ]
 
 
+@dataclass(frozen=True)
+class ResolvedFont:
+    requested: str
+    family: str
+    style: str
+    path: str
+
+    @property
+    def exact(self) -> bool:
+        return any(
+            self.requested.casefold() == name.strip().casefold()
+            for name in self.family.split(",")
+        )
+
+
 @lru_cache(maxsize=64)
-def font_file(family: str, bold: bool, italic: bool = False) -> str | None:
+def resolve_font(
+    family: str, bold: bool = False, italic: bool = False
+) -> ResolvedFont | None:
     pattern = (
         family + (":weight=bold" if bold else "") + (":slant=italic" if italic else "")
     )
     try:
-        return (
+        value = (
             subprocess.check_output(
-                ["fc-match", "--format=%{file}", "--", pattern], text=True, timeout=5
-            ).strip()
-            or None
+                ["fc-match", "--format=%{family}\t%{style}\t%{file}", "--", pattern],
+                text=True,
+                timeout=5,
+            )
+            .strip()
+            .split("\t")
         )
+        return ResolvedFont(family, *value) if len(value) == 3 and all(value) else None
     except (OSError, subprocess.SubprocessError):
         return None
+
+
+def font_file(family: str, bold: bool, italic: bool = False) -> str | None:
+    match = resolve_font(family, bold, italic)
+    return match.path if match else None

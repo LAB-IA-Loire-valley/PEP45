@@ -21,6 +21,7 @@ from lxml.etree import XMLSyntaxError
 
 from src.adapters.exercises import PROBLEM
 from src.adapters.reading_aids import ReadingAnalysisUnavailable, apply_reading_aids
+from src.adapters.source_reading import script_family
 from src.adapters.word_arcs import clear_arc_marks
 from src.adapters.word_colors import apply_grayscale_text
 from src.adapters.word_emphasis import REVIEW_EMPHASIS, adapt_source_emphasis
@@ -40,6 +41,10 @@ from src.adapters.word_layout import (
     limit_native_exercises,
 )
 from src.adapters.word_pagination import mark_source_pages
+from src.adapters.word_reading_ink import (
+    clear_generated_ink,
+    clear_generated_phoneme_styles,
+)
 from src.adapters.word_tables import REVIEW_TABLE, adapt_native_tables, adapt_table
 from src.domain.ocr import OcrPage, OcrParagraph, OcrTable, OcrWord, SourceFigure
 from src.domain.profiles import ProfileSettings
@@ -49,15 +54,6 @@ DOCX_MEDIA_TYPE = (
 )
 MAX_EXPANDED_BYTES = 80 * 1024 * 1024
 MAX_ARCHIVE_ENTRIES = 2_000
-SCRIPT_FONTS = {
-    "belle allure",
-    "cursive standard",
-    "cursive standard bold",
-    "écolier",
-    "écolier court",
-    "écolier lignes",
-    "script cole",
-}
 
 
 class InvalidDocument(ValueError):
@@ -101,6 +97,8 @@ class WordFormatter:
     def format_document(
         self, document: WordDocument, settings: ProfileSettings
     ) -> bytes:
+        clear_generated_ink(document)
+        clear_generated_phoneme_styles(document)
         _apply_transcriber_note(document, None)
         apply_page_layout(document, settings.page_layout)
         if settings.max_exercises_per_page is not None:
@@ -175,6 +173,7 @@ class WordFormatter:
                 text_paragraphs = _append_ocr_content(
                     document,
                     page,
+                    settings,
                     maximum=settings.max_exercises_per_page,
                     planned_breaks=planned_breaks,
                 )
@@ -406,7 +405,7 @@ def _append_structured_page(
                 spacer.paragraph_format.page_break_before = True
                 if maximum is not None:
                     planned_breaks.append((spacer, True))
-            table = _append_table(document, content)
+            table = _append_table(document, content, settings)
             tables.append(table)
             elements.append(table._tbl)
             previous = None
@@ -463,7 +462,7 @@ def _append_structured_page(
             paragraph._element.get_or_add_pPr().append(shading)
             if page.printed_number is not None:
                 paragraph.add_run(f"{page.printed_number}. ")
-        _append_words(paragraph, content.words)
+        _append_words(paragraph, content.words, settings)
         if black_title_banner and content.role == "title":
             paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
             for run in paragraph.runs:
@@ -474,7 +473,9 @@ def _append_structured_page(
     return tables
 
 
-def _append_table(document: WordDocument, source: OcrTable) -> Table:
+def _append_table(
+    document: WordDocument, source: OcrTable, settings: ProfileSettings
+) -> Table:
     table = document.add_table(rows=len(source.cells), cols=len(source.column_widths))
     table.style = "Table Grid"
     table.autofit = False
@@ -500,34 +501,57 @@ def _append_table(document: WordDocument, source: OcrTable) -> Table:
                     and line[-1].box
                     and word.box.top > line[-1].box.bottom
                 ):
-                    _append_words(paragraph, tuple(line))
+                    _append_words(paragraph, tuple(line), settings)
                     paragraph.add_run().add_break()
                     line.clear()
                 line.append(word)
-            _append_words(paragraph, tuple(line))
+            _append_words(paragraph, tuple(line), settings)
     for top, left, bottom, right in source.merges:
         table.cell(top, left).merge(table.cell(bottom, right))
     return table
 
 
-def _append_words(paragraph: Paragraph, words: tuple[OcrWord, ...]) -> None:
+def _append_words(
+    paragraph: Paragraph, words: tuple[OcrWord, ...], settings: ProfileSettings
+) -> None:
+    keep_color = bool(settings.reading_aids and settings.reading_aids.preserve_source)
+    allow_color = paragraph.style.name != TITLE_STYLE
     for index, word in enumerate(words):
         if index:
             paragraph.add_run(" ")
-        run = paragraph.add_run(word.text)
-        if word.source_bold is not None:
+        spans = [
+            s
+            for s in word.source_spans
+            if 0 <= s.start < s.end <= len(word.text)
+            and (
+                keep_color
+                and allow_color
+                and s.color
+                or settings.preserve_script
+                and s.family
+            )
+        ]
+        bounds = sorted(
+            {0, len(word.text), *(i for s in spans for i in (s.start, s.end))}
+        )
+        for start, end in zip(bounds, bounds[1:]):
+            run = paragraph.add_run(word.text[start:end])
             run.bold = word.source_bold
-        if word.source_underline is not None:
             run.underline = word.source_underline
-        if word.color is not None and paragraph.style.name != TITLE_STYLE:
-            run.font.color.rgb = RGBColor.from_string(word.color)
-        if word.uncertain:
-            run.font.highlight_color = WD_COLOR_INDEX.YELLOW
+            span = next((s for s in spans if s.start <= start and end <= s.end), None)
+            color = span.color if span and keep_color and span.color else word.color
+            if color and allow_color:
+                run.font.color.rgb = RGBColor.from_string(color)
+            if span and span.family and settings.preserve_script:
+                run.font.name = span.family
+            if word.uncertain:
+                run.font.highlight_color = WD_COLOR_INDEX.YELLOW
 
 
 def _append_ocr_content(
     document: WordDocument,
     page: OcrPage,
+    settings: ProfileSettings,
     *,
     maximum: int | None,
     planned_breaks: list[tuple[Paragraph, bool]],
@@ -575,7 +599,7 @@ def _append_ocr_content(
         if index in breaks:
             paragraph.paragraph_format.page_break_before = True
             planned_breaks.append((paragraph, False))
-        _append_words(paragraph, words)
+        _append_words(paragraph, words, settings)
     while next_figure is not None:
         append_figure(next_figure, followed_by_text=False)
         next_figure = next(figures, None)
@@ -595,7 +619,7 @@ def _append_picture(
 def _uses_script(run: Run, paragraph: Paragraph) -> bool:
     font = _latin_font(run._element.rPr)
     if font is not None:
-        return font.casefold().strip() in SCRIPT_FONTS
+        return script_family(font) is not None
     styles = [paragraph.style]
     if run._element.style:
         styles.insert(0, run.style)
@@ -604,7 +628,7 @@ def _uses_script(run: Run, paragraph: Paragraph) -> bool:
         while style is not None and style.style_id not in visited:
             font = _latin_font(style.element.rPr)
             if font is not None:
-                return font.casefold().strip() in SCRIPT_FONTS
+                return script_family(font) is not None
             visited.add(style.style_id)
             style = style.base_style
     return False
