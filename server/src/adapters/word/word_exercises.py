@@ -20,7 +20,14 @@ from src.adapters.word.word_pagination import (
     edge_paragraphs,
     mark_boundary,
 )
-from src.domain.ocr import OcrPage, OcrParagraph, OcrTable, OcrWord, SourceFigure
+from src.domain.ocr import (
+    OcrPage,
+    OcrParagraph,
+    OcrTable,
+    OcrWord,
+    SourceFigure,
+    WorkHint,
+)
 
 NAME = re.compile(r"PepEx(\d+)P(\d+)N(\d+)Q(\d+)([BE])")
 QUESTION = re.compile(r"^\s*(?:\(([a-z]|\d{1,2})\)|([a-z]|\d{1,2})[.)])\s+", re.I)
@@ -34,6 +41,7 @@ class ExerciseGroup:
     label: int
     continuations: tuple[int, ...] = ()
     heading_start: int | None = None
+    work: WorkHint | None = None
 
     @property
     def begin(self) -> int:
@@ -102,7 +110,11 @@ def exercise_groups(page: OcrPage) -> tuple[ExerciseGroup, ...]:
                 heading -= 1
             groups.append(
                 ExerciseGroup(
-                    start, end, exercise.number or ordinal, heading_start=heading
+                    start,
+                    end,
+                    exercise.number or ordinal,
+                    heading_start=heading,
+                    work=exercise.work,
                 )
             )
     return tuple(groups) or _text_groups(

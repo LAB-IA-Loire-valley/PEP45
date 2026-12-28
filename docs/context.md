@@ -4,6 +4,8 @@ Mis à jour le 28 décembre 2026. Les repères et consignes (priorité 1) sont i
 
 **Rangement en recette sur `feature/atelier-formats`**. Les 45 modules de `server/src/adapters/` sont répartis en neuf dossiers. Le client regroupe 21 fichiers dans sept dossiers sous `client/src/`. Les tests restent à leur emplacement. Les imports, les références des tests, les imports Alembic et les chemins du stockage et du moteur de lecture ont été adaptés. [Organisation du dépôt](organisation.md)
 
+**Espaces de réponse en recette sur `feature/atelier-formats`**. Pour les PDF, Qwen Vision reçoit la consigne complète et les blocs de l’exercice pendant le contrôle visuel. Il indique l’action attendue et le bloc concerné. Le moteur Word dimensionne les blancs selon le profil, garde les unités avec les réponses et ajoute une ligne aux questions numériques reconnues qui en manquent. Pour un cercle de rayon ou de diamètre connu, il réserve le rayon plus 5 mm autour du centre. Le contrôle du PDF mesure l’espace dans chaque colonne et peut déplacer l’exercice puis relancer le rendu. La recomposition réutilise les indications enregistrées. Les tracés sans mesure, les repères ambigus et les débordements exigent une relecture. [Recette des espaces](recette-exercices.md#vérifier-lespace-pour-répondre)
+
 ## Objectif et périmètre
 
 PEP45 est un **progiciel métier d’aide à la transcription et à l’adaptation de documents** pour PLANET, aux PEP du Loiret. Il est accessible depuis un navigateur, avec les documents, la base et les modèles hébergés localement. Le transcripteur importe le brut, applique un profil, relit la première version, la corrige si nécessaire et valide le résultat avant de le remettre à l’élève.

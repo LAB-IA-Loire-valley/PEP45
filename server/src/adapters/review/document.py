@@ -22,6 +22,7 @@ from pypdfium2 import PdfDocument
 from src.adapters.pdf.pdf_line_marking import mark_rendered_lines
 from src.adapters.pdf.pdf_reading_arcs import draw_reading_arcs
 from src.adapters.pdf.pdf_tables import check_table_render, document_for_table_review
+from src.adapters.pdf.pdf_workspaces import check_workspaces
 from src.adapters.reading.fonts import resolve_font
 from src.adapters.reading.reading_aids import unresolved_words
 from src.adapters.reading.source_reading import (
@@ -158,6 +159,7 @@ def _render_exercises(
     if variant is None:
         result = convert(path, "initial")
     units = rendered_units(result[0], double_a5=double_a5)
+    work_issues = check_workspaces(result[0], document, double_a5=double_a5)
     opened = set()
     moved = set()
     for attempt in range(PAGINATION_RETRIES):
@@ -179,12 +181,21 @@ def _render_exercises(
             if maximum is not None
             else ()
         )
-        if not (split or excess):
+        movable = {(issue.source, issue.label) for issue in work_issues if issue.move}
+        displaced = tuple(
+            e
+            for e in exercises
+            if (e.source, e.label) in movable
+            and e.beginning not in moved
+            and e.beginning in units
+            and len(e.segments) == 1
+        )
+        if not (split or excess or displaced):
             break
         allow_question_breaks(document, split)
-        move_exercises_to_next_sheet(document, excess)
+        move_exercises_to_next_sheet(document, (*excess, *displaced))
         opened.update(e.beginning for e in split)
-        moved.update(e.beginning for e in excess)
+        moved.update(e.beginning for e in (*excess, *displaced))
         candidate = work / f"pagination-{attempt}.docx"
         document.save(candidate)
         try:
@@ -196,6 +207,7 @@ def _render_exercises(
             )
             break
         result, units, variant = adjusted, adjusted_units, candidate
+        work_issues = check_workspaces(result[0], document, double_a5=double_a5)
 
     if maximum is not None:
         excess = excess_exercises(exercises, units, maximum)
@@ -217,6 +229,9 @@ def _render_exercises(
                 )
             else:
                 result, units, variant = fallback, fallback_units, candidate
+                work_issues = check_workspaces(
+                    result[0], conservative, double_a5=double_a5
+                )
                 excess = excess_exercises(exercises, units, maximum)
                 missing = tuple(e for e in exercises if e.beginning not in units)
         for source in {e.source for e in (*excess, *missing)}:
@@ -225,6 +240,10 @@ def _render_exercises(
             )
 
     _exercise_alerts(exercises, units, alerts)
+    for issue in work_issues:
+        message = f"Exercice {issue.label} · {issue.message}"
+        if message not in alerts.setdefault(issue.source, []):
+            alerts[issue.source].append(message)
     return result, variant
 
 

@@ -1,4 +1,3 @@
-import re
 from collections.abc import Callable, Iterable
 from io import BytesIO
 from zipfile import BadZipFile, ZipFile
@@ -49,6 +48,7 @@ from src.adapters.word.word_reading_ink import (
     clear_generated_phoneme_styles,
 )
 from src.adapters.word.word_tables import REVIEW_TABLE, adapt_native_tables, adapt_table
+from src.adapters.word.workspaces import reserve_workspaces
 from src.domain.ocr import OcrPage, OcrParagraph, OcrTable, OcrWord, SourceFigure
 from src.domain.profiles import ProfileSettings
 
@@ -219,6 +219,7 @@ class WordFormatter:
                 replacements[table._tbl] = parts
             if needs_review and on_review is not None:
                 on_review(number, REVIEW_TABLE)
+        reserve_workspaces(document, exercise_layouts, settings, on_review)
         mark_exercises(document, exercise_layouts, replacements)
         mark_source_pages(document, source_bounds, replacements)
         mark_planned_breaks(document, planned_breaks)
@@ -422,22 +423,6 @@ def _append_structured_page(
                 if maximum is not None:
                     planned_breaks.append((paragraph, False))
             _append_picture(document, paragraph, content)
-            if previous is not None and content.width_points <= 70:
-                measure = re.search(
-                    r"(rayon|diamètre)\s+(?:de\s+)?(\d+(?:[.,]\d+)?)\s*(cm|mm)\b",
-                    previous.text,
-                    re.I,
-                )
-                if measure:
-                    amount = float(measure[2].replace(",", "."))
-                    radius = (
-                        amount
-                        * (10 if measure[3].lower() == "cm" else 1)
-                        / (2 if measure[1].lower() == "diamètre" else 1)
-                    )
-                    margin = Mm(min(95, radius + 5))
-                    paragraph.paragraph_format.space_before = margin
-                    paragraph.paragraph_format.space_after = margin
             paragraph.paragraph_format.keep_with_next = index in joined
             paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
             elements.append(paragraph._p)

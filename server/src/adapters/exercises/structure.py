@@ -20,6 +20,7 @@ from src.domain.ocr import (
     Exercise,
     OcrPage,
     OcrParagraph,
+    OcrTable,
     OcrWord,
     SourceBox,
     SourceFigure,
@@ -31,6 +32,10 @@ INSTRUCTION = re.compile(
     re.I,
 )
 BLANK = re.compile(r"_{2,}|\.{3,}|…+")
+SHORT_QUESTION = re.compile(
+    r"\b(?:combien|quel(?:le)?\s+(?:quantité|nombre|longueur|distance|taille|masse|volume|prix|durée|heure|mesure))\b[^?]*\?\s*$",
+    re.I,
+)
 
 
 def _inside(box: SourceBox, zone: SourceBox) -> bool:
@@ -365,15 +370,22 @@ def group_exercises(page: OcrPage) -> OcrPage:
         first = group[0]
         text = _text(first)
         problem = PROBLEM.match(text)
-        if (
-            problem
-            and any("?" in _text(item) for item in group)
-            and not any(
-                BLANK.search(_text(item))
-                or isinstance(item, SourceFigure)
-                and item.kind == "answer"
-                for item in group
-            )
+        numeric_question = (
+            isinstance(first, OcrParagraph)
+            and first.role == "instruction"
+            and any(SHORT_QUESTION.search(_text(item)) for item in group)
+            and not any(isinstance(item, OcrTable) for item in group)
+        )
+        has_answer = any(
+            BLANK.search(_text(item))
+            or isinstance(item, SourceFigure)
+            and item.kind == "answer"
+            or isinstance(item, OcrParagraph)
+            and item.role == "answer"
+            for item in group
+        )
+        if not has_answer and (
+            numeric_question or problem and any("?" in _text(item) for item in group)
         ):
             result.append(
                 OcrParagraph(
