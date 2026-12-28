@@ -249,7 +249,7 @@ def _render_exercises(
 
 def render_document(
     path: Path,
-    font: str,
+    font: str | None,
     *,
     arcs: bool = False,
     lines: LineMarking | None = None,
@@ -341,7 +341,7 @@ def render_document(
             JobFiles._write(path.with_suffix(".pdf"), rendered.read_bytes())
             if variant is not None:
                 JobFiles._write(path, variant.read_bytes())
-        match = resolve_font(font)
+        match = resolve_font(font) if font else None
         if match and not match.exact:
             message = (
                 f"Aperçu en {match.family}. Vérifier la pagination en {font} dans Word."

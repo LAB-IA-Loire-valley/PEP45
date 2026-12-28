@@ -93,6 +93,7 @@ def open_pdf_ocr(
     positioned: bool = False,
     detect_emphasis: bool = False,
     report_stage: Callable[[str, int], None] | None = None,
+    allow_fallback: bool = True,
 ) -> Iterator[Callable[..., OcrPage]]:
     pdf = None
 
@@ -121,6 +122,7 @@ def open_pdf_ocr(
             positioned=positioned or force_positioned,
             detect_emphasis=detect_emphasis,
             report_stage=report_stage,
+            allow_fallback=allow_fallback,
         )
 
     try:
@@ -298,6 +300,7 @@ def recognize_pdf_page(
     positioned: bool = False,
     detect_emphasis: bool = False,
     report_stage: Callable[[str, int], None] | None = None,
+    allow_fallback: bool = True,
 ) -> OcrPage:
     rendered = _render_pdf_page(
         pdf,
@@ -307,6 +310,8 @@ def recognize_pdf_page(
     )
 
     def tesseract(image: bytes, number: int) -> OcrPage:
+        if not allow_fallback:
+            raise OcrError(f"Surya n’a pas pu lire la page {number}.")
         if report_stage is not None:
             report_stage("ocr", number)
         page = _recognize_raster(image, number)

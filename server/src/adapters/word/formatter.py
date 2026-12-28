@@ -67,35 +67,37 @@ class DocumentTooLarge(ValueError):
     """The source exceeds the import limit."""
 
 
+def read_word(source: bytes) -> WordDocument:
+    try:
+        with ZipFile(BytesIO(source)) as archive:
+            entries = archive.infolist()
+            if (
+                len(entries) > MAX_ARCHIVE_ENTRIES
+                or sum(entry.file_size for entry in entries) > MAX_EXPANDED_BYTES
+            ):
+                raise DocumentTooLarge("Le contenu décompressé est trop volumineux.")
+            if any(entry.flag_bits & 1 for entry in entries):
+                raise InvalidDocument("Le document est chiffré.")
+        document = Document(BytesIO(source))
+    except (DocumentTooLarge, InvalidDocument):
+        raise
+    except (
+        BadZipFile,
+        KeyError,
+        NotImplementedError,
+        ValueError,
+        XMLSyntaxError,
+    ) as error:
+        raise InvalidDocument(
+            "Le contenu n’est pas un document DOCX lisible."
+        ) from error
+
+    return document
+
+
 class WordFormatter:
     def format(self, source: bytes, settings: ProfileSettings) -> bytes:
-        try:
-            with ZipFile(BytesIO(source)) as archive:
-                entries = archive.infolist()
-                if (
-                    len(entries) > MAX_ARCHIVE_ENTRIES
-                    or sum(entry.file_size for entry in entries) > MAX_EXPANDED_BYTES
-                ):
-                    raise DocumentTooLarge(
-                        "Le contenu décompressé est trop volumineux."
-                    )
-                if any(entry.flag_bits & 1 for entry in entries):
-                    raise InvalidDocument("Le document est chiffré.")
-            document = Document(BytesIO(source))
-        except (DocumentTooLarge, InvalidDocument):
-            raise
-        except (
-            BadZipFile,
-            KeyError,
-            NotImplementedError,
-            ValueError,
-            XMLSyntaxError,
-        ) as error:
-            raise InvalidDocument(
-                "Le contenu n’est pas un document DOCX lisible."
-            ) from error
-
-        return self.format_document(document, settings)
+        return self.format_document(read_word(source), settings)
 
     def format_document(
         self, document: WordDocument, settings: ProfileSettings
@@ -462,7 +464,7 @@ def _append_structured_page(
 
 
 def _append_table(
-    document: WordDocument, source: OcrTable, settings: ProfileSettings
+    document: WordDocument, source: OcrTable, settings: ProfileSettings | None
 ) -> Table:
     table = document.add_table(rows=len(source.cells), cols=len(source.column_widths))
     table.style = "Table Grid"
@@ -500,9 +502,12 @@ def _append_table(
 
 
 def _append_words(
-    paragraph: Paragraph, words: tuple[OcrWord, ...], settings: ProfileSettings
+    paragraph: Paragraph, words: tuple[OcrWord, ...], settings: ProfileSettings | None
 ) -> None:
-    keep_color = bool(settings.reading_aids and settings.reading_aids.preserve_source)
+    keep_color = settings is None or bool(
+        settings.reading_aids and settings.reading_aids.preserve_source
+    )
+    keep_script = settings is None or settings.preserve_script
     allow_color = paragraph.style.name != TITLE_STYLE
     for index, word in enumerate(words):
         if index:
@@ -511,13 +516,7 @@ def _append_words(
             s
             for s in word.source_spans
             if 0 <= s.start < s.end <= len(word.text)
-            and (
-                keep_color
-                and allow_color
-                and s.color
-                or settings.preserve_script
-                and s.family
-            )
+            and (keep_color and allow_color and s.color or keep_script and s.family)
         ]
         bounds = sorted(
             {0, len(word.text), *(i for s in spans for i in (s.start, s.end))}
@@ -530,16 +529,16 @@ def _append_words(
             color = span.color if span and keep_color and span.color else word.color
             if color and allow_color:
                 run.font.color.rgb = RGBColor.from_string(color)
-            if span and span.family and settings.preserve_script:
+            if span and span.family and keep_script:
                 run.font.name = span.family
-            if word.uncertain:
+            if word.uncertain and settings is not None:
                 run.font.highlight_color = WD_COLOR_INDEX.YELLOW
 
 
 def _append_ocr_content(
     document: WordDocument,
     page: OcrPage,
-    settings: ProfileSettings,
+    settings: ProfileSettings | None,
     *,
     maximum: int | None,
     planned_breaks: list[tuple[Paragraph, bool]],

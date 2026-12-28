@@ -19,14 +19,15 @@ from sqlalchemy.engine import Engine, RowMapping
 
 from src.adapters.storage.database import metadata
 from src.adapters.storage.pagination import decode_cursor, encode_cursor, pattern
-from src.domain.jobs import Claim, Job, JobStatus, SourceFormat
+from src.domain.jobs import Claim, Job, JobStatus, SourceFormat, TargetFormat
 from src.domain.profiles import Profile
 
 jobs = Table(
     "adaptation_jobs",
     metadata,
     Column("id", Uuid(), primary_key=True),
-    Column("profile_snapshot", JSON(), nullable=False),
+    Column("profile_snapshot", JSON(none_as_null=True)),
+    Column("target_format", String(4)),
     Column(
         "source_format", String(4), nullable=False, server_default=SourceFormat.DOCX
     ),
@@ -49,7 +50,10 @@ def _job(row: RowMapping) -> Job:
     return Job(
         id=row.id,
         document_name=row.document_name,
-        profile=Profile.model_validate(row.profile_snapshot),
+        profile=Profile.model_validate(row.profile_snapshot)
+        if row.profile_snapshot is not None
+        else None,
+        target=TargetFormat(row.target_format) if row.target_format else None,
         source_format=SourceFormat(row.source_format),
         selected_pages=tuple(row.selected_pages)
         if row.selected_pages is not None
@@ -70,19 +74,25 @@ class JobQueue:
     def enqueue(
         self,
         job_id: UUID,
-        profile: Profile,
+        profile: Profile | None,
         *,
         now: float,
         source_format: SourceFormat = SourceFormat.DOCX,
         selected_pages: tuple[int, ...] | None = None,
         isbn_ean: str | None = None,
         document_name: str | None = None,
+        target: TargetFormat | None = None,
     ) -> None:
+        if (profile is None) == (target is None):
+            raise ValueError("Une tâche requiert un profil ou un format de conversion.")
         with self.engine.begin() as connection:
             connection.execute(
                 insert(jobs).values(
                     id=job_id,
-                    profile_snapshot=profile.model_dump(mode="json"),
+                    profile_snapshot=profile.model_dump(mode="json")
+                    if profile is not None
+                    else None,
+                    target_format=target,
                     source_format=source_format,
                     selected_pages=selected_pages,
                     isbn_ean=isbn_ean,
@@ -101,7 +111,7 @@ class JobQueue:
 
     def search(self, query, limit, cursor):
         table = jobs.c
-        statement = select(jobs)
+        statement = select(jobs).where(table.target_format.is_(None))
         if query:
             statement = statement.where(
                 or_(
@@ -175,6 +185,7 @@ class JobQueue:
                     .returning(
                         jobs.c.id,
                         jobs.c.profile_snapshot,
+                        jobs.c.target_format,
                         jobs.c.source_format,
                         jobs.c.selected_pages,
                     )
@@ -186,7 +197,10 @@ class JobQueue:
             return None
         return Claim(
             id=row.id,
-            profile=Profile.model_validate(row.profile_snapshot),
+            profile=Profile.model_validate(row.profile_snapshot)
+            if row.profile_snapshot is not None
+            else None,
+            target=TargetFormat(row.target_format) if row.target_format else None,
             claim_id=claim_id,
             source_format=SourceFormat(row.source_format),
             selected_pages=tuple(row.selected_pages)

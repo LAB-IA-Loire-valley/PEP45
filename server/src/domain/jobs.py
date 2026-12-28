@@ -20,6 +20,13 @@ class SourceFormat(StrEnum):
     XML = "xml"
 
 
+class TargetFormat(StrEnum):
+    DOCX = "docx"
+    PDF = "pdf"
+    XML = "xml"
+    PPTX = "pptx"
+
+
 def document_name(filename: str | None) -> str:
     basename = (filename or "Document").replace("\\", "/").rsplit("/", 1)[-1]
     return "".join(c for c in basename if c.isprintable())[:255]
@@ -28,7 +35,7 @@ def document_name(filename: str | None) -> str:
 @dataclass(frozen=True)
 class Job:
     id: UUID
-    profile: Profile
+    profile: Profile | None
     source_format: SourceFormat
     selected_pages: tuple[int, ...] | None
     isbn_ean: str | None
@@ -37,6 +44,7 @@ class Job:
     claim_id: UUID | None
     error: str | None
     review_pages: tuple[int, ...] = ()
+    target: TargetFormat | None = None
     document_name: str | None = None
 
     def download_name(self, extension: str, *, final: bool = False) -> str:
@@ -47,7 +55,7 @@ class Job:
         )
         stem = re.sub(r'[<>:"/\\|?*]', "_", stem).strip(" .")
         if not stem:
-            stem = "adaptation"
+            stem = "conversion" if self.target else "adaptation"
         suffix = "-final" if final else ""
         return stem[: 255 - len(suffix) - len(extension) - 1] + suffix + "." + extension
 
@@ -55,7 +63,8 @@ class Job:
 @dataclass(frozen=True)
 class Claim:
     id: UUID
-    profile: Profile
+    profile: Profile | None
     claim_id: UUID
     source_format: SourceFormat
     selected_pages: tuple[int, ...] | None
+    target: TargetFormat | None = None

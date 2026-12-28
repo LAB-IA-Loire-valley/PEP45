@@ -151,6 +151,7 @@ def iter_pdf_pages(
     positioned: bool = False,
     detect_columns: bool = False,
     include_source_labels: bool = False,
+    on_page_size: Callable[[float, float], None] | None = None,
 ) -> Iterator[tuple[str, ...] | OcrPage]:
     with _read_pdf(source) as reader:
         numbers = (
@@ -166,6 +167,13 @@ def iter_pdf_pages(
             else ()
         )
         for number in numbers:
+            source_page = _page_at(reader, number)
+            if on_page_size is not None:
+                box = source_page.cropbox
+                width, height = float(box.width), float(box.height)
+                if source_page.rotation % 180:
+                    width, height = height, width
+                on_page_size(width, height)
             metadata = labels[number - 1].strip() if labels else None
             if metadata and (len(metadata) > 24 or not metadata.isprintable()):
                 metadata = None
@@ -175,7 +183,7 @@ def iter_pdf_pages(
                 footers = set() if include_source_labels else None
                 try:
                     lines = _read_lines(
-                        _page_at(reader, number),
+                        source_page,
                         number,
                         detect_columns=detect_columns,
                         footers=footers,

@@ -19,7 +19,7 @@ from src.adapters.word.formatter import (
     DocumentTooLarge,
     InvalidDocument,
 )
-from src.api.adaptations import validate_upload
+from src.api.adaptations import upload_format, validate_upload
 from src.api.profiles import Repository, require_profile
 from src.domain.book_reference import normalize_book_reference
 from src.domain.jobs import Job, JobStatus, SourceFormat, document_name
@@ -61,7 +61,7 @@ class PdfPreview(BaseModel):
 
 def _require_job(queue: JobQueue, job_id: UUID) -> Job:
     job = queue.get(job_id)
-    if job is None:
+    if job is None or job.target is not None:
         raise HTTPException(404, "Adaptation introuvable.")
     return job
 
@@ -86,15 +86,7 @@ def create_adaptation_job(
                 422, "Les réglages ponctuels du profil sont invalides."
             ) from error
         profile = profile.model_copy(update=overrides.model_dump(exclude_unset=True))
-    extension = PurePath(document.filename or "").suffix.lower()
-    try:
-        source_format = (
-            SourceFormat.XML if extension == ".zip" else SourceFormat(extension[1:])
-        )
-    except ValueError as error:
-        raise HTTPException(
-            415, "Choisissez un PDF, un DOCX ou un DTBook (XML ou ZIP)."
-        ) from error
+    source_format = upload_format(document)
     selected_pages = None
     if pages is not None:
         if source_format is not SourceFormat.PDF:
@@ -109,7 +101,6 @@ def create_adaptation_job(
             book_reference = normalize_book_reference(isbn_ean)
         except ValueError as error:
             raise HTTPException(422, str(error)) from error
-    validate_upload(document, source_format)
     job_id = uuid4()
     request.app.state.job_files.write_source(job_id, document.file, source_format)
     request.app.state.jobs.enqueue(

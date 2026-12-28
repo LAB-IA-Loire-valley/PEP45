@@ -12,6 +12,8 @@ Mis à jour le 28 décembre 2026. Les repères et consignes (priorité 1) sont i
 
 **Export PowerPoint**. Une diapositive par exercice regroupe les textes et tableaux éditables et les illustrations. Une seconde colonne est possible. Les débordements persistants déclenchent une alerte.
 
+**Conversion**. La file accepte un format cible sans profil. La migration `0022_document_conversions` distingue les deux types de tâche. Les PDF scannés utilisent Surya et Qwen Vision.
+
 ## Objectif et périmètre
 
 PEP45 est un **progiciel métier d’aide à la transcription et à l’adaptation de documents** pour PLANET, aux PEP du Loiret. Il est accessible depuis un navigateur, avec les documents, la base et les modèles hébergés localement. Le transcripteur importe le brut, applique un profil, relit la première version, la corrige si nécessaire et valide le résultat avant de le remettre à l’élève.
