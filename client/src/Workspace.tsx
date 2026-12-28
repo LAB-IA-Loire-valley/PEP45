@@ -704,48 +704,65 @@ export function Workspace() {
                         ))}
                       </select>
                       {activeProfile && typography && (
-                        <div className="profile-summary" id="profile-summary">
-                          <p>
-                            <strong>{activeProfile.name}</strong>
-                            <span>
-                              {activeProfile.author
-                                ? `Auteur : ${activeProfile.author}`
-                                : "Auteur non renseigné"}
-                            </span>
-                          </p>
-                          <p className="profile-format">
-                            {typography.font} · {typography.font_size} pt ·
-                            Interligne {number.format(typography.line_spacing)}
-                            {typography.bold ? " · Gras" : ""}
-                            {typography.uppercase ? " · Capitales" : ""}
-                            {typography.letter_spacing !== null
-                              ? ` · Interlettrage ${typography.letter_spacing} pt`
-                              : ""}
-                            {typography.grayscale ? " · Texte en gris" : ""}
-                            {typography.preserve_script
-                              ? " · Script conservé"
-                              : ""}
-                            {typography.fit_tables ? " · Tableaux ajustés" : ""}
-                            {typography.table_border_width != null
-                              ? ` · Contour des tableaux ${number.format(typography.table_border_width)} pt`
-                              : ""}
-                            {boldEmphasis !== "preserve"
-                              ? ` · ${emphasisSummary[boldEmphasis]} du gras d’origine`
-                              : ""}
-                            {underlineEmphasis !== "preserve"
-                              ? ` · ${emphasisSummary[underlineEmphasis]} du soulignement d’origine`
-                              : ""}
-                          </p>
+                        <div
+                          className="profile-summary"
+                          id="profile-summary"
+                          key={activeProfile.id}
+                        >
+                          <span className="profile-author">
+                            {activeProfile.author
+                              ? `Auteur : ${activeProfile.author}`
+                              : "Auteur non renseigné"}
+                          </span>
+                          <ul className="profile-format">
+                            <li>
+                              <Icon name="type" size={16} />
+                              {typography.font} · {typography.font_size} pt
+                            </li>
+                            <li>
+                              <Icon name="spacing" size={16} />
+                              Interligne{" "}
+                              {number.format(typography.line_spacing)}
+                            </li>
+                            {typography.bold && <li>Gras</li>}
+                            {typography.uppercase && <li>Capitales</li>}
+                            {typography.letter_spacing !== null && (
+                              <li>
+                                Interlettrage {typography.letter_spacing} pt
+                              </li>
+                            )}
+                            {typography.grayscale && <li>Texte en gris</li>}
+                            {typography.preserve_script && (
+                              <li>Script conservé</li>
+                            )}
+                            {typography.fit_tables && (
+                              <li>
+                                <Icon name="table" size={16} />
+                                Tableaux ajustés
+                              </li>
+                            )}
+                            {typography.table_border_width != null && (
+                              <li>
+                                Contour des tableaux{" "}
+                                {number.format(typography.table_border_width)}{" "}
+                                pt
+                              </li>
+                            )}
+                            {boldEmphasis !== "preserve" && (
+                              <li>
+                                {emphasisSummary[boldEmphasis]} du gras
+                                d’origine
+                              </li>
+                            )}
+                            {underlineEmphasis !== "preserve" && (
+                              <li>
+                                {emphasisSummary[underlineEmphasis]} du
+                                soulignement d’origine
+                              </li>
+                            )}
+                          </ul>
                         </div>
                       )}
-                      <a
-                        className="browse-profiles"
-                        href="#profils"
-                        onClick={(e) => navigate("profils", e)}
-                      >
-                        <Icon name="search" size={16} />
-                        Parcourir tous les profils
-                      </a>
                       {profiles.error && (
                         <div className="field-message" role="alert">
                           <p>{profiles.error}</p>
@@ -764,6 +781,14 @@ export function Workspace() {
                           <p className="field-hint">Aucun profil disponible.</p>
                         )}
                       <div className="profile-actions">
+                        <a
+                          className="browse-profiles"
+                          href="#profils"
+                          onClick={(e) => navigate("profils", e)}
+                        >
+                          <Icon name="search" size={17} />
+                          Parcourir tous les profils
+                        </a>
                         <button
                           className="secondary-button"
                           type="button"
@@ -773,26 +798,29 @@ export function Workspace() {
                             setProfileEditor("new");
                           }}
                         >
+                          <Icon name="plus" size={18} />
                           Créer un profil
                         </button>
                         {activeProfile && (
                           <button
-                            className="text-button"
+                            className="secondary-button"
                             type="button"
                             onClick={() => {
                               setProfileNotice("");
                               setProfileEditor(activeProfile);
                             }}
                           >
+                            <Icon name="edit" size={17} />
                             Modifier le profil
                           </button>
                         )}
                         {activeProfile && (
                           <button
-                            className="text-button"
+                            className="secondary-button"
                             type="button"
                             onClick={() => setProfileEditor("temporary")}
                           >
+                            <Icon name="settings" size={18} />
                             Ajuster pour ce document
                           </button>
                         )}

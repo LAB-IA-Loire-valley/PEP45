@@ -138,6 +138,17 @@ it("shows the profile name and author, and handles profiles with no author", asy
   });
   await user.selectOptions(select, profile.id);
   expect(screen.getByText("Auteur : Camille Dupont")).toBeTruthy();
+  expect(screen.getByText("Luciole · 22 pt")).toBeTruthy();
+  expect(screen.getByText("Interligne 1,5")).toBeTruthy();
+  for (const name of [
+    "Créer un profil",
+    "Modifier le profil",
+    "Ajuster pour ce document",
+  ]) {
+    expect(
+      screen.getByRole("button", { name }).querySelector("svg"),
+    ).toBeTruthy();
+  }
   await user.selectOptions(select, "ancien");
   expect(screen.getByText("Auteur non renseigné")).toBeTruthy();
 });
