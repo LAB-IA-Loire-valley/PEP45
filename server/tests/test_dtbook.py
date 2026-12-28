@@ -29,6 +29,9 @@ def test_dtbook_import_keeps_structure_and_text():
     assert doc.paragraphs[2].runs[1].bold
     assert doc.paragraphs[3].style.name == "List Number"
     assert doc.tables[0].cell(1, 1).text == "12 cm"
+    caption = doc.paragraphs[4]
+    assert caption.text == "Les mesures"
+    assert caption.paragraph_format.keep_with_next is True
 
 
 def test_zip_resolves_figures_next_to_dtbook_without_extraction(profile_settings):

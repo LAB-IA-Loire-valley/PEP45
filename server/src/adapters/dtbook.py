@@ -180,7 +180,10 @@ def _table(document, node, asset):
     ]
     for child in node:
         if _name(child) == "caption":
-            _inline(document.add_paragraph(style="Caption"), child, asset)
+            caption = document.add_paragraph(style="Caption")
+            if rows:
+                caption.paragraph_format.keep_with_next = True
+            _inline(caption, child, asset)
     if not rows:
         return
     occupied = set()
