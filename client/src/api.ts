@@ -66,10 +66,32 @@ export interface FontFamily {
   family: string;
   installed: boolean;
 }
-export type Format = "docx" | "pdf" | "xml" | "pptx";
 export interface JobProgress {
   stage: string;
   page: number | null;
+}
+export type Format = "docx" | "pdf" | "xml" | "pptx";
+export interface Conversion {
+  id: string;
+  target: Format;
+  status: JobStatus;
+  result_url: string | null;
+  error?: string | null;
+  progress?: JobProgress | null;
+  alerts: string[];
+}
+
+export function createConversion(file: File, target: Format) {
+  const body = new FormData();
+  body.append("document", file);
+  body.append("target", target);
+  return request<Conversion>("/conversions", { method: "POST", body });
+}
+
+export function fetchConversion(id: string, signal?: AbortSignal) {
+  return request<Conversion>("/conversions/" + encodeURIComponent(id), {
+    signal,
+  });
 }
 export function listFonts(signal?: AbortSignal): Promise<FontFamily[]> {
   return request("/fonts", { signal });

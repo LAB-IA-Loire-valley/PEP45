@@ -23,6 +23,8 @@ vi.mock("../src/api", async (importOriginal) => ({
   fetchJob: vi.fn(),
   openPdfPreview: vi.fn(),
   closePdfPreview: vi.fn(),
+  createConversion: vi.fn(),
+  fetchConversion: vi.fn(),
 }));
 
 const profile = {
@@ -105,10 +107,18 @@ it("uses a persistent sidebar for all views and lists shortcuts in settings", as
     within(nav)
       .getAllByRole("link")
       .map((link) => link.textContent),
-  ).toEqual(["Accueil", "Adapter", "Profils", "Suivi", "Paramètres"]);
+  ).toEqual([
+    "Accueil",
+    "Adapter",
+    "Convertir",
+    "Profils",
+    "Suivi",
+    "Paramètres",
+  ]);
   await user.keyboard("{Alt>}4{/Alt}");
   await screen.findByRole("heading", { name: "Raccourcis clavier" });
   expect(screen.getByText("Alt + 4")).toBeTruthy();
+  expect(screen.getByText("Alt + 5")).toBeTruthy();
   expect(
     within(nav)
       .getByRole("link", { name: "Paramètres" })
@@ -365,6 +375,46 @@ it("renames a PDF without clearing the selected pages or changing its extension"
     }),
   );
   expect(screen.getByRole("heading", { name: "Leçon 1.pdf" })).toBeTruthy();
+});
+
+it("converts an imported document without choosing a profile", async () => {
+  const user = userEvent.setup();
+  const file = new File(["sample"], "livre.xml");
+  vi.mocked(api.createConversion).mockResolvedValue({
+    id: "conversion-1",
+    target: "pptx",
+    status: "queued",
+    result_url: null,
+    alerts: [],
+  });
+  vi.mocked(api.fetchConversion).mockResolvedValue({
+    id: "conversion-1",
+    target: "pptx",
+    status: "succeeded",
+    result_url: "/conversions/conversion-1/result",
+    alerts: ["Vérifiez la diapositive 2."],
+  });
+  render(<Workspace />);
+  await user.click(screen.getByRole("link", { name: /^convertir$/i }));
+  expect(screen.queryByLabelText(/profil d’adaptation/i)).toBeNull();
+  await user.upload(screen.getByLabelText(/choisir un fichier/i), file);
+  await user.click(screen.getByRole("radio", { name: "PowerPoint" }));
+  await user.click(screen.getByRole("button", { name: "Renommer le fichier" }));
+  const input = screen.getByRole("textbox", { name: "Nom du fichier" });
+  await user.clear(input);
+  await user.type(input, "Mesures");
+  await user.click(screen.getByRole("button", { name: "Valider le nom" }));
+  await user.click(screen.getByRole("button", { name: "Convertir" }));
+  expect(api.createConversion).toHaveBeenCalledWith(
+    expect.objectContaining({ name: "Mesures.xml", size: file.size }),
+    "pptx",
+  );
+  expect(
+    (await screen.findByRole("link", { name: /télécharger/i })).getAttribute(
+      "href",
+    ),
+  ).toBe("/api/conversions/conversion-1/result");
+  expect(screen.getByText("Vérifiez la diapositive 2.")).toBeTruthy();
 });
 
 it("opens the profiles view and uses a profile in the current draft", async () => {

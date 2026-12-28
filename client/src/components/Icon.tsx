@@ -1,9 +1,10 @@
 import type { ComponentPropsWithRef } from "react";
 const paths = {
-  chevron: "m6 9 6 6 6-6",
+  convert: "M3 7h17l-4-4m4 4-4 4M21 17H4l4 4m-4-4 4-4",
   type: "M4 7V4h16v3M12 4v16M8 20h8",
   spacing: "M8 5h13M8 12h13M8 19h13M3 4v16m-2-2 2 2 2-2M1 6l2-2 2 2",
   table: "M3 4h18v16H3ZM3 10h18M3 15h18M10 4v16",
+  chevron: "m6 9 6 6 6-6",
   settings: "M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-6 2v4",
   external: "M13 4h7v7m0-7-9 9m-2-7H4v14h14v-5",
   home: "m3 10 9-7 9 7M5 9v12h5v-7h4v7h5V9",

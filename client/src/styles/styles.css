@@ -185,6 +185,62 @@ p {
 .dropzone:not(.locked):hover .upload-icon svg {
   transform: translateY(-2px);
 }
+.conversion-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+  gap: 28px;
+}
+.conversion-fields h2,
+.conversion-fields .choice-widget legend {
+  font-size: 1.1rem;
+  color: var(--ink);
+  margin-bottom: 16px;
+}
+.conversion-fields .choice-widget {
+  margin: 0;
+}
+.choice-tiles.conversion-formats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 110px), 1fr));
+  gap: 10px;
+}
+.choice-tiles.conversion-formats label > span {
+  min-height: 94px;
+  gap: 9px;
+  transition:
+    transform 180ms ease,
+    background 180ms ease,
+    border-color 180ms ease;
+}
+.conversion-formats label:hover > span {
+  transform: translateY(-2px);
+}
+.conversion-fields .field-hint {
+  margin-top: 12px;
+}
+.conversion-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  border-top: 1px solid var(--line);
+  margin-top: 22px;
+  padding-top: 18px;
+}
+.conversion-footer > div {
+  flex: 1;
+  min-width: min(100%, 200px);
+}
+.conversion-footer .download-notice {
+  max-width: none;
+}
+.conversion-footer [role="status"] {
+  color: var(--accent-strong);
+  font-size: 0.9rem;
+  font-weight: 600;
+  animation: card-arrive 180ms ease-out;
+}
 .home-action > span {
   display: grid;
   gap: 5px;
@@ -1074,6 +1130,12 @@ select:disabled {
   }
   .job-actions .download-options {
     width: 100%;
+  }
+  .conversion-footer > :is(button, a) {
+    width: 100%;
+  }
+  .conversion-footer > div:empty {
+    display: none;
   }
 }
 @media (max-width: 350px) {

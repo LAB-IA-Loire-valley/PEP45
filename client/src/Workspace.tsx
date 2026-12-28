@@ -19,6 +19,7 @@ import {
   type AdaptationSettings,
 } from "./api";
 import { DocumentEditor } from "./review/ReviewEditor";
+import { ConversionView } from "./conversion/ConversionView";
 import { DocumentPicker } from "./components/DocumentPicker";
 import { PdfReader, type RenderPage } from "./components/PdfReader";
 import { JobHistory } from "./jobs/JobHistory";
@@ -55,6 +56,14 @@ const views = {
     description: "Importez un manuel et choisissez le profil à appliquer.",
     icon: "document",
     key: "1",
+  },
+  convertir: {
+    label: "Convertir",
+    title: "Convertir un document",
+    description:
+      "Changez de format en conservant le contenu et les consignes d’origine.",
+    icon: "convert",
+    key: "5",
   },
   profils: {
     label: "Profils",
@@ -94,11 +103,12 @@ type View = WorkspaceView | "editeur";
 const viewOrder: WorkspaceView[] = [
   "accueil",
   "adapter",
+  "convertir",
   "profils",
   "suivi",
   "parametres",
 ];
-const homeActions = ["adapter", "profils", "suivi"] as const;
+const homeActions = ["adapter", "convertir", "profils", "suivi"] as const;
 
 function readView(): View {
   const view = window.location.hash.slice(1);
@@ -557,6 +567,7 @@ export function Workspace() {
                 </dl>
               </section>
             )}
+            {view === "convertir" && <ConversionView />}
             {view === "adapter" && (
               <form onSubmit={submit} className="adapt-form">
                 <fieldset disabled={locked} className="workspace-grid">
