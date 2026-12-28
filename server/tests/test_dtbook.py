@@ -61,3 +61,52 @@ def test_non_dtbook_xml_is_reported_as_unsupported():
 
     with pytest.raises(InvalidDocument, match="DTBook"):
         read_dtbook(b"<catalog><title>Title</title></catalog>")
+
+
+def _zip_members(**members):
+    payload = BytesIO()
+    with ZipFile(payload, "w") as archive:
+        for name, content in members.items():
+            archive.writestr(name, content)
+    return payload.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("xml", "message"),
+    [
+        (b"<dtbook>", "Le document XML est illisible"),
+        (DTBOOK.replace(b'version="2005-3"', b'version="2005-2"'), "version XML"),
+    ],
+)
+def test_single_xml_zip_reports_the_same_error_as_the_xml(xml, message):
+    from src.adapters.dtbook import read_dtbook
+
+    for source in (xml, _zip_members(**{"livre.xml": xml})):
+        with pytest.raises(InvalidDocument, match=message):
+            read_dtbook(source)
+
+
+def test_zip_selects_one_dtbook_among_auxiliary_xml():
+    from src.adapters.dtbook import read_dtbook
+
+    result = read_dtbook(
+        _zip_members(**{"livre.xml": DTBOOK, "notice.xml": b"<notice/>"})
+    )
+    assert result.paragraphs[0].text == "Titre du chapitre"
+    with pytest.raises(InvalidDocument, match="un seul livre XML"):
+        read_dtbook(_zip_members(**{"livre.xml": DTBOOK, "autre.xml": DTBOOK}))
+
+
+@pytest.mark.parametrize(
+    ("reference", "message"),
+    [
+        ("images/cercle.png", "L’image « cercle.png » manque"),
+        ("https://example.test/cercle.png", "images incluses dans son archive"),
+    ],
+)
+def test_zip_explains_why_a_referenced_image_cannot_be_read(reference, message):
+    from src.adapters.dtbook import read_dtbook
+
+    xml = DTBOOK.replace(b"</level1>", f'<img src="{reference}"/></level1>'.encode())
+    with pytest.raises(InvalidDocument, match=message):
+        read_dtbook(_zip_members(**{"livre.xml": xml}))

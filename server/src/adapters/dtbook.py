@@ -294,16 +294,20 @@ def read_dtbook(source: bytes):
                 raise InvalidDocument(
                     "L’archive DTBook contient des noms de fichiers dupliqués."
                 )
+            xml_members = {
+                name: info
+                for name, info in members.items()
+                if name.lower().endswith(".xml")
+            }
             candidates = []
-            for name, info in members.items():
-                if not name.lower().endswith(".xml"):
-                    continue
+            for name, info in xml_members.items():
                 if info.file_size > _XML_LIMIT:
                     raise DocumentTooLarge("Le XML de l’archive DTBook dépasse 25 Mio.")
                 try:
                     candidates.append((name, _parse(archive.read(info))))
                 except InvalidDocument:
-                    continue
+                    if len(xml_members) == 1:
+                        raise
             if len(candidates) != 1:
                 raise InvalidDocument(
                     "Joignez une archive ZIP contenant un seul livre XML DTBook 2005-3."
@@ -328,13 +332,16 @@ def read_dtbook(source: bytes):
                     )
                 info = members.get(normalized)
                 if info is None:
+                    filename = "".join(
+                        c for c in posixpath.basename(normalized) if c.isprintable()
+                    )[:160]
                     raise InvalidDocument(
-                        "Une image référencée par le DTBook manque dans l’archive ZIP."
+                        f"L’image « {filename} » manque dans l’archive ZIP."
                     )
                 if info.file_size > _IMAGE_LIMIT:
                     raise DocumentTooLarge("Une image du DTBook dépasse 25 Mio.")
                 return archive.read(info)
 
-            return _convert(book, asset)
+            return _convert(book, _Assets(asset, images))
     except (BadZipFile, RuntimeError, NotImplementedError) as error:
         raise InvalidDocument("L’archive DTBook est illisible ou chiffrée.") from error
