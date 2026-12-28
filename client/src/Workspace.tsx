@@ -16,6 +16,7 @@ import {
   type AdaptationSettings,
 } from "./api";
 import { DocumentEditor } from "./review/ReviewEditor";
+import { DocumentPicker } from "./components/DocumentPicker";
 import { JobHistory } from "./jobs/JobHistory";
 import { Icon, type IconName } from "./components/Icon";
 import { ProfilesView } from "./profiles/ProfilesView";
@@ -29,7 +30,6 @@ import {
 
 type Profiles = { items: Profile[]; loading: boolean; error: string };
 const number = new Intl.NumberFormat("fr-FR");
-const fileSize = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 });
 const allowedDocxSize = 10 * 1024 * 1024;
 const emphasisSummary = {
   box: "Encadrement",
@@ -143,7 +143,6 @@ export function Workspace() {
   const [profileNotice, setProfileNotice] = useState("");
   const [overrides, setOverrides] = useState<ProfileOverrides | null>(null);
   const [file, setFile] = useState<File | null>(null);
-  const [dragging, setDragging] = useState(false);
   const [pages, setPages] = useState("");
   const [isbnEan, setIsbnEan] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -152,7 +151,6 @@ export function Workspace() {
   const [previewError, setPreviewError] = useState("");
   const [previewLoading, setPreviewLoading] = useState(false);
   const previewRequest = useRef<AbortController | null>(null);
-  const fileInput = useRef<HTMLInputElement>(null);
   const tracker = useJobTracking();
   const pdf = file !== null && /\.pdf$/i.test(file.name);
   const locked = submitting;
@@ -311,7 +309,6 @@ export function Workspace() {
       setFile(next);
       setFormError("");
     }
-    if (fileInput.current) fileInput.current.value = "";
   }
 
   async function showPreview() {
@@ -540,47 +537,12 @@ export function Workspace() {
                   >
                     <h2 id="document-title">Document source</h2>
                     <div className="field">
-                      <label
-                        className={`dropzone${dragging ? " dragging" : ""}${locked ? " locked" : ""}`}
-                        onDragOver={(event) => {
-                          event.preventDefault();
-                          if (!locked) setDragging(true);
-                        }}
-                        onDragLeave={() => setDragging(false)}
-                        onDrop={(event) => {
-                          event.preventDefault();
-                          setDragging(false);
-                          if (!locked && event.dataTransfer.files[0])
-                            selectFile(event.dataTransfer.files[0]);
-                        }}
-                      >
-                        <input
-                          type="file"
-                          className="visually-hidden"
-                          ref={fileInput}
-                          accept=".pdf,.docx,.xml,.zip"
-                          aria-label={
-                            file ? "Changer le fichier" : "Choisir un fichier"
-                          }
-                          onChange={(event) => {
-                            const next = event.target.files?.[0];
-                            if (next) selectFile(next);
-                          }}
-                        />
-                        <span className="upload-icon" aria-hidden="true">
-                          {file ? "✓" : "↑"}
-                        </span>
-                        <span className="drop-copy">
-                          <strong>
-                            {file ? file.name : "Choisir un fichier"}
-                          </strong>
-                          <span>
-                            {file
-                              ? `${fileSize.format(file.size / 1024)} Kio · Cliquer pour remplacer`
-                              : "ou le glisser ici · PDF, Word, DTBook (XML ou ZIP)"}
-                          </span>
-                        </span>
-                      </label>
+                      <DocumentPicker
+                        file={file}
+                        locked={locked}
+                        onSelect={selectFile}
+                        onRename={setFile}
+                      />
                     </div>
 
                     {pdf && (

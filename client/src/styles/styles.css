@@ -175,6 +175,16 @@ p {
   border-color: #9dc5db;
   background: #f7fbfd;
 }
+.home-action > svg:last-child,
+.upload-icon svg {
+  transition: transform 180ms ease;
+}
+.home-action:hover > svg:last-child {
+  transform: translateX(3px);
+}
+.dropzone:not(.locked):hover .upload-icon svg {
+  transform: translateY(-2px);
+}
 .home-action > span {
   display: grid;
   gap: 5px;
@@ -577,6 +587,41 @@ select:disabled {
   font-size: 0.78rem;
   color: var(--muted);
   font-weight: 480;
+}
+.document-picker {
+  position: relative;
+}
+.document-picker:has(.rename-button) .dropzone {
+  padding-right: 60px;
+}
+.document-picker .rename-button {
+  position: absolute;
+  top: 26px;
+  right: 12px;
+  background: white;
+  color: var(--accent);
+}
+.rename-editor {
+  margin-top: 10px;
+  animation: card-arrive 180ms ease-out;
+}
+.rename-controls {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.rename-controls .icon-button {
+  flex-shrink: 0;
+}
+.rename-controls .icon-button:first-of-type {
+  color: var(--success);
+  background: #eaf8f1;
+  border-color: #b6dacc;
+}
+.rename-controls input[aria-invalid="true"] {
+  border-color: var(--error);
 }
 .dropzone {
   display: flex;
