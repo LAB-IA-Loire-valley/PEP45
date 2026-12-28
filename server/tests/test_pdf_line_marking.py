@@ -36,7 +36,7 @@ def _colors(path):
 
 
 def test_color_tracks_rendered_lines_and_restarts_in_each_column(tmp_path):
-    from src.adapters.pdf_line_marking import mark_rendered_lines
+    from src.adapters.pdf.pdf_line_marking import mark_rendered_lines
     from src.domain.reading import LineMarking
 
     source = tmp_path / "base.pdf"
@@ -60,7 +60,7 @@ def test_color_tracks_rendered_lines_and_restarts_in_each_column(tmp_path):
 
 
 def test_highlight_draws_one_rectangle_per_visible_line_behind_text(tmp_path):
-    from src.adapters.pdf_line_marking import mark_rendered_lines
+    from src.adapters.pdf.pdf_line_marking import mark_rendered_lines
     from src.domain.reading import LineMarking
 
     source = tmp_path / "base.pdf"
@@ -86,7 +86,7 @@ def test_highlight_draws_one_rectangle_per_visible_line_behind_text(tmp_path):
 
 
 def test_source_pdf_footer_is_never_an_eligible_line(tmp_path):
-    from src.adapters.pdf_line_marking import mark_rendered_lines
+    from src.adapters.pdf.pdf_line_marking import mark_rendered_lines
     from src.domain.reading import LineMarking
 
     source = tmp_path / "base.pdf"
@@ -109,8 +109,8 @@ def test_source_pdf_footer_is_never_an_eligible_line(tmp_path):
 def test_line_color_respects_explicit_black_from_the_word_palette(
     tmp_path, profile_settings
 ):
-    from src.adapters.review import render_document
-    from src.adapters.word import WordFormatter
+    from src.adapters.review.document import render_document
+    from src.adapters.word.formatter import WordFormatter
     from src.domain.profiles import ProfileSettings
 
     if not shutil.which("libreoffice"):

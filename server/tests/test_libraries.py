@@ -36,7 +36,7 @@ def test_profile_search_pages_without_duplicates(client, profile_settings):
 def test_history_keeps_document_name_and_profile_after_profile_deletion(
     client, profile_settings, tmp_path
 ):
-    from src.adapters.job_files import JobFiles
+    from src.adapters.storage.job_files import JobFiles
 
     client.app.state.job_files = JobFiles(tmp_path)
     profile = client.post(
@@ -69,7 +69,7 @@ def test_history_keeps_document_name_and_profile_after_profile_deletion(
     assert client.get("/adaptations/jobs?cursor=invalid").status_code == 422
     from sqlalchemy import delete
 
-    from src.adapters.jobs import jobs
+    from src.adapters.storage.jobs import jobs
 
     with client.app.state.jobs.engine.begin() as conn:
         conn.execute(delete(jobs).where(jobs.c.id.in_([UUID(x) for x in ids])))

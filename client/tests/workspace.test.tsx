@@ -21,7 +21,10 @@ vi.mock("../src/api", async (importOriginal) => ({
   updateProfile: vi.fn(),
   createJob: vi.fn(),
   fetchJob: vi.fn(),
-  previewPdf: vi.fn(),
+  openPdfPreview: vi.fn(),
+  closePdfPreview: vi.fn(),
+  createConversion: vi.fn(),
+  fetchConversion: vi.fn(),
 }));
 
 const profile = {
@@ -54,6 +57,13 @@ const queued: api.AdaptationJob = {
 };
 
 beforeEach(() => {
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
   vi.resetAllMocks();
   sessionStorage.clear();
   window.history.replaceState(null, "", "/#adapter");
@@ -97,10 +107,18 @@ it("uses a persistent sidebar for all views and lists shortcuts in settings", as
     within(nav)
       .getAllByRole("link")
       .map((link) => link.textContent),
-  ).toEqual(["Accueil", "Adapter", "Profils", "Suivi", "Paramètres"]);
+  ).toEqual([
+    "Accueil",
+    "Adapter",
+    "Convertir",
+    "Profils",
+    "Suivi",
+    "Paramètres",
+  ]);
   await user.keyboard("{Alt>}4{/Alt}");
   await screen.findByRole("heading", { name: "Raccourcis clavier" });
   expect(screen.getByText("Alt + 4")).toBeTruthy();
+  expect(screen.getByText("Alt + 5")).toBeTruthy();
   expect(
     within(nav)
       .getByRole("link", { name: "Paramètres" })
@@ -138,21 +156,31 @@ it("shows the profile name and author, and handles profiles with no author", asy
   });
   await user.selectOptions(select, profile.id);
   expect(screen.getByText("Auteur : Camille Dupont")).toBeTruthy();
+  expect(screen.getByText("Luciole · 22 pt")).toBeTruthy();
+  expect(screen.getByText("Interligne 1,5")).toBeTruthy();
+  for (const name of [
+    "Créer un profil",
+    "Modifier le profil",
+    "Ajuster pour ce document",
+  ]) {
+    expect(
+      screen.getByRole("button", { name }).querySelector("svg"),
+    ).toBeTruthy();
+  }
   await user.selectOptions(select, "ancien");
   expect(screen.getByText("Auteur non renseigné")).toBeTruthy();
 });
 
 it("prepares a PDF and offers the Word download after successful processing", async () => {
-  vi.mocked(api.previewPdf).mockResolvedValue({
+  vi.mocked(api.openPdfPreview).mockResolvedValue({
     page_count: 42,
-    page: 1,
-    text: null,
-    limitation: "La page 1 nécessite un OCR local.",
+    preview_id: "preview-1",
   });
   vi.mocked(api.createJob).mockResolvedValue(queued);
   vi.mocked(api.fetchJob).mockResolvedValue({
     ...queued,
     status: "succeeded",
+    pdf_available: true,
     result_url: "/adaptations/jobs/job-1/result",
   });
   const user = userEvent.setup();
@@ -166,7 +194,10 @@ it("prepares a PDF and offers the Word download after successful processing", as
   Object.defineProperty(file, "size", { value: 12 * 1024 * 1024 });
   await user.upload(screen.getByLabelText(/choisir un fichier/i), file);
   await user.click(screen.getByRole("button", { name: /aperçu du pdf/i }));
-  expect(await screen.findByText(/nécessite un OCR local/i)).toBeTruthy();
+  expect(
+    await screen.findByRole("region", { name: "Aperçu du PDF" }),
+  ).toBeTruthy();
+  expect(screen.getByRole("img", { name: "Page 42" })).toBeTruthy();
   await user.type(screen.getByLabelText(/pages à adapter/i), "2");
   await user.click(
     screen.getByRole("button", { name: /lancer l’adaptation/i }),
@@ -177,12 +208,31 @@ it("prepares a PDF and offers the Word download after successful processing", as
     pages: "2",
     isbnEan: "",
   });
-  await user.click(screen.getByRole("link", { name: /^suivi$/i }));
+  expect(window.location.hash).toBe("#suivi");
+  expect(api.closePdfPreview).toHaveBeenCalledWith("preview-1");
   expect(
-    (
-      await screen.findByRole("link", { name: /télécharger le word/i })
-    ).getAttribute("href"),
-  ).toBe("/api/adaptations/jobs/job-1/result");
+    screen.getByRole("heading", { name: "Suivi des adaptations" }),
+  ).toBeTruthy();
+  expect(screen.getByText("Adaptation ajoutée à la file.")).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Voir le suivi" })).toBeNull();
+  const download = await screen.findByRole("button", { name: "Télécharger" });
+  expect(screen.queryByRole("link", { name: "Word" })).toBeNull();
+  await user.click(download);
+  const menu = screen.getByRole("group", { name: "Formats de téléchargement" });
+  const base = "/api/adaptations/jobs/job-1/result";
+  for (const [label, suffix] of [
+    ["Word", ""],
+    ["PDF", "?format=pdf"],
+    ["XML", "?format=xml"],
+    ["PowerPoint", "?format=pptx"],
+  ]) {
+    const link = within(menu).getByRole("link", { name: label });
+    expect(link.getAttribute("href")).toBe(base + suffix);
+    expect(link.querySelector("svg")).toBeTruthy();
+  }
+  await user.keyboard("{Escape}");
+  expect(download.getAttribute("aria-expanded")).toBe("false");
+  expect(document.activeElement).toBe(download);
 });
 
 it("recovers a job after reload and lets the user retry a failed status refresh", async () => {
@@ -234,14 +284,14 @@ it("keeps the first job visible after sending a second one and reloading", async
   await user.click(
     screen.getByRole("button", { name: /lancer l’adaptation/i }),
   );
+  await user.click(screen.getByRole("button", { name: "Nouvelle adaptation" }));
   await user.upload(
-    screen.getByLabelText(/changer le fichier/i),
+    screen.getByLabelText(/choisir un fichier/i),
     new File(["b"], "second.pdf"),
   );
   await user.click(
     screen.getByRole("button", { name: /lancer l’adaptation/i }),
   );
-  await user.click(screen.getByRole("link", { name: /^suivi$/i }));
   expect(
     await screen.findByRole("heading", { name: "premier.pdf" }),
   ).toBeTruthy();
@@ -257,6 +307,114 @@ it("keeps the first job visible after sending a second one and reloading", async
   expect(
     await screen.findByRole("heading", { name: "second.pdf" }),
   ).toBeTruthy();
+});
+
+it("keeps the document and its settings on the form when the upload fails", async () => {
+  vi.mocked(api.createJob).mockRejectedValue(new Error("Envoi interrompu"));
+  const user = userEvent.setup();
+  render(<Workspace />);
+  await screen.findByRole("option", { name: /lecture confort/i });
+  await user.selectOptions(
+    screen.getByLabelText(/profil d’adaptation/i),
+    profile.id,
+  );
+  await user.upload(
+    screen.getByLabelText(/choisir un fichier/i),
+    new File(["a"], "manuel.docx"),
+  );
+  await user.click(
+    screen.getByRole("button", { name: /lancer l’adaptation/i }),
+  );
+  expect(await screen.findByText("Envoi interrompu")).toBeTruthy();
+  expect(window.location.hash).toBe("#adapter");
+  expect(screen.getByText("manuel.docx")).toBeTruthy();
+  expect(
+    screen
+      .getByRole("button", { name: /lancer l’adaptation/i })
+      .hasAttribute("disabled"),
+  ).toBe(false);
+});
+
+it("renames a PDF without clearing the selected pages or changing its extension", async () => {
+  const user = userEvent.setup();
+  vi.mocked(api.createJob).mockResolvedValue(queued);
+  vi.mocked(api.fetchJob).mockResolvedValue(queued);
+  render(<Workspace />);
+  await screen.findByRole("option", { name: /lecture confort/i });
+  await user.selectOptions(
+    screen.getByLabelText(/profil d’adaptation/i),
+    profile.id,
+  );
+  const source = new File(["sample"], "manuel.v2.pdf", {
+    type: "application/pdf",
+  });
+  await user.upload(screen.getByLabelText(/choisir un fichier/i), source);
+  await user.type(screen.getByLabelText(/pages à adapter/i), "2-4");
+  await user.click(screen.getByRole("button", { name: "Renommer le fichier" }));
+  const input = screen.getByRole("textbox", { name: "Nom du fichier" });
+  await user.clear(input);
+  await user.type(input, "../chapitre");
+  await user.keyboard("{Enter}");
+  expect(screen.getByRole("alert").textContent).toMatch(/nom/i);
+  expect(api.createJob).not.toHaveBeenCalled();
+  await user.clear(input);
+  await user.type(input, "Leçon 1.pdf");
+  await user.keyboard("{Enter}");
+  expect(screen.getByText("Leçon 1.pdf")).toBeTruthy();
+  await user.click(
+    screen.getByRole("button", { name: /lancer l’adaptation/i }),
+  );
+  expect(api.createJob).toHaveBeenCalledWith(
+    expect.objectContaining({
+      file: expect.objectContaining({
+        name: "Leçon 1.pdf",
+        size: source.size,
+        type: source.type,
+      }),
+      pages: "2-4",
+    }),
+  );
+  expect(screen.getByRole("heading", { name: "Leçon 1.pdf" })).toBeTruthy();
+});
+
+it("converts an imported document without choosing a profile", async () => {
+  const user = userEvent.setup();
+  const file = new File(["sample"], "livre.xml");
+  vi.mocked(api.createConversion).mockResolvedValue({
+    id: "conversion-1",
+    target: "pptx",
+    status: "queued",
+    result_url: null,
+    alerts: [],
+  });
+  vi.mocked(api.fetchConversion).mockResolvedValue({
+    id: "conversion-1",
+    target: "pptx",
+    status: "succeeded",
+    result_url: "/conversions/conversion-1/result",
+    alerts: ["Vérifiez la diapositive 2."],
+  });
+  render(<Workspace />);
+  await user.click(screen.getByRole("link", { name: /^convertir$/i }));
+  expect(screen.queryByLabelText(/profil d’adaptation/i)).toBeNull();
+  await user.upload(screen.getByLabelText(/choisir un fichier/i), file);
+  await user.click(screen.getByRole("radio", { name: "PowerPoint" }));
+  await user.click(screen.getByRole("button", { name: "Renommer le fichier" }));
+  const input = screen.getByRole("textbox", { name: "Nom du fichier" });
+  await user.clear(input);
+  await user.type(input, "Mesures");
+  await user.click(screen.getByRole("button", { name: "Valider le nom" }));
+  await user.click(screen.getByRole("button", { name: "Convertir" }));
+  expect(api.createConversion).toHaveBeenCalledWith(
+    expect.objectContaining({ name: "Mesures.xml", size: file.size }),
+    "pptx",
+  );
+  expect(
+    (await screen.findByRole("link", { name: /télécharger/i })).getAttribute(
+      "href",
+    ),
+  ).toBe("/api/conversions/conversion-1/result");
+  expect(screen.getByText("Vérifiez la diapositive 2.")).toBeTruthy();
 });
 
 it("opens the profiles view and uses a profile in the current draft", async () => {
@@ -319,9 +477,7 @@ it("creates and selects a profile directly from an empty workspace", async () =>
     profile.name,
   );
   await user.type(screen.getByLabelText(/auteur du profil/i), profile.author);
-  await user.clear(screen.getByLabelText(/^police$/i));
-  await user.type(screen.getByLabelText(/^police$/i), profile.font);
-  await user.click(screen.getByRole("option", { name: profile.font }));
+  await user.click(screen.getByRole("radio", { name: profile.font }));
   const size = within(formatting).getByLabelText(/taille de police/i);
   await user.clear(size);
   await user.type(size, "22");

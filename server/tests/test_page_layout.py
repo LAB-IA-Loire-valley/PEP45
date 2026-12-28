@@ -4,7 +4,7 @@ import pytest
 from docx import Document
 from docx.enum.section import WD_ORIENT, WD_SECTION
 
-from src.adapters.word import WordFormatter
+from src.adapters.word.formatter import WordFormatter
 from src.domain.profiles import ProfileSettings
 
 
@@ -242,7 +242,7 @@ def test_selected_text_pages_keep_review_mapping_after_a_page_break(
 ):
     from pdf_samples import build_pdf
 
-    from src.adapters.job_files import JobFiles
+    from src.adapters.storage.job_files import JobFiles
     from src.worker.main import process_next_job
 
     client.app.state.job_files = JobFiles(tmp_path)
@@ -276,7 +276,7 @@ def test_selected_text_pages_keep_review_mapping_after_a_page_break(
 
         from sqlalchemy import delete
 
-        from src.adapters.jobs import jobs
+        from src.adapters.storage.jobs import jobs
 
         with client.app.state.jobs.engine.begin() as conn:
             conn.execute(delete(jobs).where(jobs.c.id == UUID(response.json()["id"])))

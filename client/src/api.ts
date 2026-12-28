@@ -70,6 +70,29 @@ export interface JobProgress {
   stage: string;
   page: number | null;
 }
+export type Format = "docx" | "pdf" | "xml" | "pptx";
+export interface Conversion {
+  id: string;
+  target: Format;
+  status: JobStatus;
+  result_url: string | null;
+  error?: string | null;
+  progress?: JobProgress | null;
+  alerts: string[];
+}
+
+export function createConversion(file: File, target: Format) {
+  const body = new FormData();
+  body.append("document", file);
+  body.append("target", target);
+  return request<Conversion>("/conversions", { method: "POST", body });
+}
+
+export function fetchConversion(id: string, signal?: AbortSignal) {
+  return request<Conversion>("/conversions/" + encodeURIComponent(id), {
+    signal,
+  });
+}
 export function listFonts(signal?: AbortSignal): Promise<FontFamily[]> {
   return request("/fonts", { signal });
 }
@@ -188,13 +211,59 @@ export function previewPdf(
   });
 }
 
+export interface VisualPreview {
+  preview_id: string;
+  page_count: number;
+}
+
+export function openPdfPreview(file: File, signal: AbortSignal) {
+  const body = new FormData();
+  body.append("document", file);
+  body.append("visual", "true");
+  return request<VisualPreview>("/adaptations/jobs/pdf-preview", {
+    method: "POST",
+    body,
+    signal,
+  });
+}
+
+export function closePdfPreview(id: string) {
+  return fetch("/api/adaptations/jobs/pdf-preview/" + encodeURIComponent(id), {
+    method: "DELETE",
+    keepalive: true,
+  }).catch(() => undefined);
+}
+
+export async function renderPdfPage(
+  id: string,
+  page: number,
+  canvas: HTMLCanvasElement,
+  signal: AbortSignal,
+) {
+  const response = await fetch(
+    `/api/adaptations/jobs/pdf-preview/${encodeURIComponent(id)}/${page}`,
+    { signal },
+  );
+  if (!response.ok) throw new Error("Page indisponible");
+  const image = await createImageBitmap(await response.blob());
+  try {
+    if (signal.aborted) return;
+    canvas.width = image.width;
+    canvas.height = image.height;
+    canvas.style.aspectRatio = `${image.width} / ${image.height}`;
+    canvas.getContext("2d")?.drawImage(image, 0, 0);
+  } finally {
+    image.close();
+  }
+}
+
 export function getResultUrl(
   id: string,
-  format: "docx" | "pdf" | "final-pdf" = "docx",
+  format: "docx" | "pdf" | "final-pdf" | "pptx" | "xml" = "docx",
 ): string {
   const url = `/api/adaptations/jobs/${encodeURIComponent(id)}/result`;
   if (format === "final-pdf") return `${url}?format=pdf&final=true`;
-  return format === "pdf" ? `${url}?format=pdf` : url;
+  return format === "docx" ? url : `${url}?format=${format}`;
 }
 
 export function validatePdf(id: string) {

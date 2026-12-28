@@ -6,7 +6,7 @@ from docx.oxml.ns import qn
 from docx.shared import RGBColor
 from pydantic import ValidationError
 
-from src.adapters.word import WordFormatter
+from src.adapters.word.formatter import WordFormatter
 from src.domain.profiles import ProfileSettings
 
 
@@ -81,7 +81,7 @@ def test_reimport_recalculates_generated_colors_even_with_preservation_enabled(
 
 
 def test_context_resolves_homographs_by_occurrence_without_guessing(monkeypatch):
-    from src.adapters import reading_aids
+    from src.adapters.reading import reading_aids
     from src.domain.reading import ReadingAids
 
     monkeypatch.setattr(reading_aids, "analyze_batch", lambda _: {})
@@ -114,7 +114,7 @@ def test_context_resolves_homographs_by_occurrence_without_guessing(monkeypatch)
 def test_syllables_phonemes_silent_letters_and_arcs_share_offsets(
     profile_settings, monkeypatch
 ):
-    from src.adapters import reading_aids
+    from src.adapters.reading import reading_aids
 
     monkeypatch.setattr(
         reading_aids,
@@ -163,7 +163,7 @@ def test_syllables_phonemes_silent_letters_and_arcs_share_offsets(
 def test_only_certain_non_protected_segments_are_annotated(
     profile_settings, monkeypatch
 ):
-    from src.adapters import reading_aids
+    from src.adapters.reading import reading_aids
 
     monkeypatch.setattr(
         reading_aids,
@@ -197,7 +197,7 @@ def test_reading_options_require_a_palette_when_color_is_enabled(profile_setting
 
 
 def test_preview_uses_word_annotations_and_reports_unresolved_words(monkeypatch):
-    from src.adapters import reading_aids
+    from src.adapters.reading import reading_aids
     from src.domain.reading import ReadingAids
 
     monkeypatch.setattr(
@@ -296,7 +296,10 @@ def test_source_pedagogical_frame_survives_reading_palette(profile_settings):
 def test_pinned_engine_supports_french_grapheme_alignment():
     import os
 
-    from src.adapters.reading_aids import ReadingAnalysisUnavailable, analyze_batch
+    from src.adapters.reading.reading_aids import (
+        ReadingAnalysisUnavailable,
+        analyze_batch,
+    )
 
     try:
         analysis = analyze_batch(["école", "photo", "chat", "parlent", "prudent"])
@@ -312,7 +315,7 @@ def test_pinned_engine_supports_french_grapheme_alignment():
 
 
 def test_arcs_mark_the_exact_editable_range_in_double_a5(profile_settings, monkeypatch):
-    from src.adapters import reading_aids
+    from src.adapters.reading import reading_aids
 
     monkeypatch.setattr(
         reading_aids,

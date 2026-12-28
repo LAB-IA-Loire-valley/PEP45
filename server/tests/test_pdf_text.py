@@ -6,8 +6,8 @@ from docx import Document
 from docx.enum.section import WD_SECTION
 from pdf_samples import build_pdf
 
-from src.adapters.pdf_text import iter_pdf_pages
-from src.adapters.word import InvalidDocument, WordFormatter
+from src.adapters.pdf.pdf_text import iter_pdf_pages
+from src.adapters.word.formatter import InvalidDocument, WordFormatter
 from src.domain.profiles import Profile
 
 

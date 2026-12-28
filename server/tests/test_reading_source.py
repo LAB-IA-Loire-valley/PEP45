@@ -7,9 +7,9 @@ from pdf_samples import build_pdf
 from PIL import Image, ImageDraw
 from pypdfium2 import PdfDocument
 
-from src.adapters.ocr import recognize_pdf_page
-from src.adapters.review import Review, render_document
-from src.adapters.word import WordFormatter
+from src.adapters.pdf.ocr import recognize_pdf_page
+from src.adapters.review.document import Review, render_document
+from src.adapters.word.formatter import WordFormatter
 from src.domain.ocr import OcrPage, OcrParagraph, OcrWord, SourceBox, SourceSpan
 from src.domain.profiles import ProfileSettings
 
@@ -50,7 +50,7 @@ def test_native_line_keeps_small_letter_and_punctuation_on_their_baseline(
 
 
 def test_fusion_orders_small_ink_fragments_with_the_main_line():
-    from src.adapters.exercises import _phrase
+    from src.adapters.exercises.structure import _phrase
 
     words = [
         OcrWord("•", False, SourceBox(541, 1574, 557, 1590)),
@@ -67,8 +67,8 @@ def test_fusion_orders_small_ink_fragments_with_the_main_line():
 
 
 def test_fluency_counters_in_the_gutter_do_not_become_body_text():
-    from src.adapters.exercises import fuse_native
-    from src.adapters.pdf_native import NativeLayer
+    from src.adapters.exercises.structure import fuse_native
+    from src.adapters.pdf.pdf_native import NativeLayer
 
     image = BytesIO()
     Image.new("RGB", (700, 800), "white").save(image, "PNG")
@@ -144,7 +144,7 @@ def test_source_script_range_keeps_its_family_and_neighboring_word_gets_its_aid(
 
 
 def test_recognizes_the_script_face_used_by_florence_even_in_its_pdf_postscript_name():
-    from src.adapters.source_reading import script_family
+    from src.adapters.reading.source_reading import script_family
 
     assert script_family("Acceseditionsscript-Normal")
     assert script_family("Acceseditionsscript-Bold")
@@ -167,7 +167,7 @@ def test_review_correction_moves_unchanged_source_color_and_flags_deleted_color(
 
 
 def test_scan_accepts_uniform_ink_and_flags_a_mixed_ink_block():
-    from src.adapters.source_reading import read_raster_styles
+    from src.adapters.reading.source_reading import read_raster_styles
 
     image = Image.new("RGB", (130, 45), "white")
     draw = ImageDraw.Draw(image)
@@ -192,7 +192,7 @@ def test_terminal_arc_keeps_the_source_destination(
 ):
     if not shutil.which("libreoffice"):
         pytest.skip("LibreOffice est nécessaire pour vérifier les signets rendus.")
-    from src.adapters import reading_aids
+    from src.adapters.reading import reading_aids
 
     monkeypatch.setattr(
         reading_aids, "analyze_batch", lambda _: {"photo": {"syllables": ["pho", "to"]}}

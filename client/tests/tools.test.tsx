@@ -1,10 +1,84 @@
-import { ChoiceTiles } from "../src/ChoiceTiles";
+import { ChoiceTiles } from "../src/components/ChoiceTiles";
 import { useState } from "react";
 import { cleanup, render, screen, fireEvent } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { FontPicker } from "../src/FontPicker";
-import { ProcessingAnimation } from "../src/ProcessingAnimation";
+import { FontPicker } from "../src/profiles/FontPicker";
+import { DownloadMenu } from "../src/components/DownloadMenu";
+import { ProcessingAnimation } from "../src/jobs/ProcessingAnimation";
 afterEach(cleanup);
+it("uses the supplied download name for a DTBook archive", async () => {
+  const click = vi
+    .spyOn(HTMLAnchorElement.prototype, "click")
+    .mockImplementation(() => {});
+  const create = vi.fn(() => "blob:test");
+  vi.stubGlobal("URL", { createObjectURL: create, revokeObjectURL: vi.fn() });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      async () =>
+        new Response("archive", {
+          headers: {
+            "Content-Disposition":
+              "attachment; filename*=utf-8''Le%C3%A7on%201.zip",
+            "Content-Type": "application/zip",
+          },
+        }),
+    ),
+  );
+  try {
+    render(
+      <DownloadMenu
+        job={{
+          id: "job",
+          status: "succeeded",
+          source_format: "pdf",
+          selected_pages: null,
+          result_url: "/result",
+          error: null,
+          attempts: 1,
+          isbn_ean: null,
+        }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Télécharger" }));
+    fireEvent.click(screen.getByRole("link", { name: "XML" }));
+    await screen.findByRole("button", { name: "Télécharger" });
+    const anchor = click.mock.instances[0];
+    expect(anchor).toBeInstanceOf(HTMLAnchorElement);
+    expect((anchor as HTMLAnchorElement).download).toBe("Leçon 1.zip");
+  } finally {
+    click.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
+it("keeps the approved PDF and the draft available within the same format", () => {
+  render(
+    <DownloadMenu
+      job={{
+        id: "job",
+        status: "succeeded",
+        source_format: "pdf",
+        selected_pages: null,
+        result_url: "/result",
+        error: null,
+        attempts: 1,
+        isbn_ean: null,
+        validated: false,
+        pdf_available: true,
+        final_pdf_available: true,
+      }}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Télécharger" }));
+  expect(
+    screen.getByRole("link", { name: /PDF.*Validé/ }).getAttribute("href"),
+  ).toContain("final=true");
+  expect(
+    screen
+      .getByRole("link", { name: /version en cours/i })
+      .getAttribute("href"),
+  ).toMatch(/format=pdf$/);
+});
 it("filters fonts and selects a family with the keyboard", () => {
   const change = vi.fn();
   function Picker() {
@@ -24,16 +98,30 @@ it("filters fonts and selects a family with the keyboard", () => {
     );
   }
   render(<Picker />);
-  const input = screen.getByRole("combobox", { name: "Police" });
+  expect(
+    screen.getAllByRole("radio").map((radio) => radio.getAttribute("value")),
+  ).toEqual(["Verdana", "Luciole", "Arial"]);
+  expect(screen.queryByText("DejaVu Sans")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /autre police/i }));
+  const input = screen.getByRole("combobox", { name: /autres polices/i });
   fireEvent.change(input, { target: { value: "Dej" } });
   expect(screen.getByRole("option", { name: "DejaVu Sans" })).toBeTruthy();
   expect(screen.queryByRole("option", { name: "Arial" })).toBeNull();
   fireEvent.keyDown(input, { key: "ArrowDown" });
   fireEvent.keyDown(input, { key: "Enter" });
   expect(change).toHaveBeenLastCalledWith("DejaVu Sans");
+  expect(
+    screen.getByRole("button", { name: /autre police.*DejaVu Sans/i }),
+  ).toBeTruthy();
 });
-it("announces the actual processing stage and source page", () => {
-  render(<ProcessingAnimation progress={{ stage: "vision", page: 4 }} />);
+it("announces the actual processing stage and frames the four corners of the source page", () => {
+  const { container } = render(
+    <ProcessingAnimation jobId="job" progress={{ stage: "vision", page: 4 }} />,
+  );
+  expect(container.querySelectorAll(".vision-corner")).toHaveLength(4);
+  expect(
+    container.querySelector(".processing-thumbnail")?.getAttribute("src"),
+  ).toContain("page=4");
   expect(screen.getByRole("status").textContent).toContain(
     "Analyse des images",
   );

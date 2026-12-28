@@ -8,23 +8,24 @@ from time import monotonic, sleep, time
 
 from sqlalchemy.exc import OperationalError
 
-from src.adapters.database import build_engine
-from src.adapters.dtbook import DtbookImage, read_dtbook
-from src.adapters.dtbook_adaptation import FigureReviewer, adapt_dtbook
-from src.adapters.job_files import JobFiles
-from src.adapters.jobs import JobQueue
-from src.adapters.ocr import open_pdf_ocr
-from src.adapters.ollama_text import OllamaInstructionAdapter
-from src.adapters.ollama_vision import (
+from src.adapters.ai.ollama_text import OllamaInstructionAdapter
+from src.adapters.ai.ollama_vision import (
     DEFAULT_IMAGE_EDGE,
     DEFAULT_QWEN_MODEL,
     OllamaPageReviewer,
     _generate,
 )
-from src.adapters.pdf_text import iter_pdf_pages
-from src.adapters.review import Review, render_document
-from src.adapters.surya_reader import SuryaPageReader
-from src.adapters.word import DocumentTooLarge, InvalidDocument, WordFormatter
+from src.adapters.ai.surya_reader import SuryaPageReader
+from src.adapters.dtbook.dtbook_adaptation import FigureReviewer, adapt_dtbook
+from src.adapters.dtbook.reader import DtbookImage, read_dtbook
+from src.adapters.exports.conversion import convert
+from src.adapters.pdf.ocr import open_pdf_ocr
+from src.adapters.pdf.pdf_text import iter_pdf_pages
+from src.adapters.review.document import Review, render_document
+from src.adapters.storage.database import build_engine
+from src.adapters.storage.job_files import JobFiles
+from src.adapters.storage.jobs import JobQueue
+from src.adapters.word.formatter import DocumentTooLarge, InvalidDocument, WordFormatter
 from src.domain.jobs import Claim, SourceFormat
 from src.domain.ocr import OcrError, OcrPage, PageReview, RasterReader
 
@@ -93,6 +94,24 @@ def process_next_job(
         return run
 
     progress("extraction")
+    if claim.target is not None:
+        with _keep_lease(queue, claim, clock):
+            try:
+                convert(
+                    claim,
+                    files,
+                    progress,
+                    read_surya=traced(read_surya, "ocr"),
+                    review_layout=traced(review_pdf_layout, "vision"),
+                )
+            except (InvalidDocument, DocumentTooLarge, OcrError) as error:
+                queue.finish(claim, error=str(error)[:240])
+            except Exception as error:
+                logger.exception("Conversion %s : %s", claim.id, type(error).__name__)
+                queue.finish(claim, error="Impossible de convertir ce document.")
+            else:
+                queue.finish(claim, error=None)
+        return True
     review = Review(files.result_path(claim.id, claim.claim_id))
     processed = []
     review_pages: list[int] = []

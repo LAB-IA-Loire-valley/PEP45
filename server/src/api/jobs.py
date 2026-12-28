@@ -1,20 +1,34 @@
 from pathlib import PurePath
 from time import time
 from typing import Annotated, Literal
+from urllib.parse import quote
 from uuid import UUID, uuid4
 
+from docx import Document
 from fastapi import APIRouter, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, ValidationError
+from pypdfium2 import PdfiumError
 
-from src.adapters.jobs import JobQueue
-from src.adapters.pdf_text import preview_pdf_page
-from src.adapters.review import Review, image_of, render_document
-from src.adapters.word import DOCX_MEDIA_TYPE, DocumentTooLarge, InvalidDocument
-from src.api.adaptations import validate_upload
+from src.adapters.dtbook.dtbook_export import export_dtbook
+from src.adapters.exports.powerpoint import PPTX_MEDIA_TYPE, export_powerpoint
+from src.adapters.pdf.pdf_text import preview_pdf_page
+from src.adapters.review.document import (
+    Review,
+    image_of,
+    pdf_page_count,
+    render_document,
+)
+from src.adapters.storage.jobs import JobQueue
+from src.adapters.word.formatter import (
+    DOCX_MEDIA_TYPE,
+    DocumentTooLarge,
+    InvalidDocument,
+)
+from src.api.adaptations import upload_format, validate_upload
 from src.api.profiles import Repository, require_profile
 from src.domain.book_reference import normalize_book_reference
-from src.domain.jobs import Job, JobStatus, SourceFormat
+from src.domain.jobs import Job, JobStatus, SourceFormat, document_name
 from src.domain.pdf_pages import parse_page_selection
 from src.domain.profiles import ProfileOverrides, TranscriberNote
 
@@ -51,9 +65,14 @@ class PdfPreview(BaseModel):
     limitation: str | None
 
 
+class VisualPreview(BaseModel):
+    preview_id: UUID
+    page_count: int
+
+
 def _require_job(queue: JobQueue, job_id: UUID) -> Job:
     job = queue.get(job_id)
-    if job is None:
+    if job is None or job.target is not None:
         raise HTTPException(404, "Adaptation introuvable.")
     return job
 
@@ -78,15 +97,7 @@ def create_adaptation_job(
                 422, "Les réglages ponctuels du profil sont invalides."
             ) from error
         profile = profile.model_copy(update=overrides.model_dump(exclude_unset=True))
-    extension = PurePath(document.filename or "").suffix.lower()
-    try:
-        source_format = (
-            SourceFormat.XML if extension == ".zip" else SourceFormat(extension[1:])
-        )
-    except ValueError as error:
-        raise HTTPException(
-            415, "Choisissez un PDF, un DOCX ou un DTBook (XML ou ZIP)."
-        ) from error
+    source_format = upload_format(document)
     selected_pages = None
     if pages is not None:
         if source_format is not SourceFormat.PDF:
@@ -101,7 +112,6 @@ def create_adaptation_job(
             book_reference = normalize_book_reference(isbn_ean)
         except ValueError as error:
             raise HTTPException(422, str(error)) from error
-    validate_upload(document, source_format)
     job_id = uuid4()
     request.app.state.job_files.write_source(job_id, document.file, source_format)
     request.app.state.jobs.enqueue(
@@ -111,13 +121,7 @@ def create_adaptation_job(
         source_format=source_format,
         selected_pages=selected_pages,
         isbn_ean=book_reference,
-        document_name="".join(
-            c
-            for c in (document.filename or "Document")
-            .replace("\\", "/")
-            .rsplit("/", 1)[-1]
-            if c.isprintable()
-        )[:255],
+        document_name=document_name(document.filename),
     )
     response.headers["Location"] = str(
         request.url_for("get_adaptation_job", job_id=job_id).path
@@ -134,11 +138,29 @@ def create_adaptation_job(
 
 @router.post("/pdf-preview")
 def preview_pdf(
-    document: UploadFile, page: Annotated[int, Form(ge=1)] = 1
-) -> PdfPreview:
+    request: Request,
+    document: UploadFile,
+    page: Annotated[int, Form(ge=1)] = 1,
+    visual: Annotated[bool, Form()] = False,
+) -> PdfPreview | VisualPreview:
     if PurePath(document.filename or "").suffix.lower() != ".pdf":
-        raise HTTPException(415, "L’aperçu textuel accepte uniquement les PDF.")
+        raise HTTPException(415, "L’aperçu accepte uniquement les PDF.")
     validate_upload(document, SourceFormat.PDF)
+    if visual:
+        files = request.app.state.job_files
+        preview_id = uuid4()
+        files.write_preview(preview_id, document.file)
+        path = files.preview_path(preview_id)
+        try:
+            count = pdf_page_count(path)
+            if not count:
+                raise PdfiumError("PDF vide")
+        except (PdfiumError, OSError, ValueError) as error:
+            path.unlink(missing_ok=True)
+            raise HTTPException(
+                422, "Le PDF est illisible, vide ou protégé."
+            ) from error
+        return VisualPreview(preview_id=preview_id, page_count=count)
     try:
         page_count, text, limitation = preview_pdf_page(document.file, page)
     except DocumentTooLarge as error:
@@ -148,6 +170,30 @@ def preview_pdf(
     return PdfPreview(
         page_count=page_count, page=page, text=text, limitation=limitation
     )
+
+
+@router.get("/pdf-preview/{preview_id}/{page}")
+def preview_image(request: Request, preview_id: UUID, page: int) -> Response:
+    files = request.app.state.job_files
+    files.expire_previews()
+    path = files.preview_path(preview_id)
+    if not path.is_file():
+        raise HTTPException(404, "L’aperçu a expiré. Ouvrez-le à nouveau.")
+    try:
+        image = image_of(path, page, size=1200)
+    except (IndexError, FileNotFoundError) as error:
+        raise HTTPException(404, "Page indisponible.") from error
+    except (PdfiumError, OSError, ValueError) as error:
+        raise HTTPException(422, "Impossible d’afficher cette page.") from error
+    return Response(
+        image, media_type="image/png", headers={"Cache-Control": "no-store"}
+    )
+
+
+@router.delete("/pdf-preview/{preview_id}", status_code=204)
+def close_preview(request: Request, preview_id: UUID) -> Response:
+    request.app.state.job_files.preview_path(preview_id).unlink(missing_ok=True)
+    return Response(status_code=204)
 
 
 @router.get("/{job_id}")
@@ -210,6 +256,9 @@ def get_adaptation_job(job_id: UUID, request: Request) -> JobView:
             "content": {
                 DOCX_MEDIA_TYPE: {"schema": {"type": "string", "format": "binary"}},
                 "application/pdf": {"schema": {"type": "string", "format": "binary"}},
+                "application/xml": {"schema": {"type": "string", "format": "binary"}},
+                "application/zip": {"schema": {"type": "string", "format": "binary"}},
+                PPTX_MEDIA_TYPE: {"schema": {"type": "string", "format": "binary"}},
             }
         }
     },
@@ -217,9 +266,9 @@ def get_adaptation_job(job_id: UUID, request: Request) -> JobView:
 def download_adaptation_result(
     job_id: UUID,
     request: Request,
-    format: Literal["docx", "pdf"] = "docx",
+    format: Literal["docx", "pdf", "xml", "pptx"] = "docx",
     final: bool = False,
-) -> FileResponse:
+) -> Response:
     job = _require_job(request.app.state.jobs, job_id)
     if job.status is not JobStatus.SUCCEEDED or job.claim_id is None:
         raise HTTPException(409, "Le résultat n’est pas disponible.")
@@ -237,13 +286,38 @@ def download_adaptation_result(
             raise HTTPException(404, "Le PDF de cette adaptation est indisponible.")
         return FileResponse(
             pdf,
-            filename="adaptation-finale.pdf" if final else "adaptation.pdf",
+            filename=job.download_name("pdf", final=final),
             media_type="application/pdf",
             headers={"Cache-Control": "no-store"},
         )
     if not path.is_file():
         raise HTTPException(503, "Le fichier résultat est indisponible.")
-    return FileResponse(path, filename="adaptation.docx", media_type=DOCX_MEDIA_TYPE)
+    if format in ("xml", "pptx"):
+        headers = {"Cache-Control": "no-store"}
+        try:
+            document = Document(path)
+            if format == "xml":
+                extension, content = export_dtbook(document)
+                media = f"application/{extension}"
+            else:
+                extension = "pptx"
+                media = PPTX_MEDIA_TYPE
+                content, overflow = export_powerpoint(document)
+                if overflow:
+                    headers["X-PEP-Overflow"] = ",".join(map(str, overflow))
+        except (InvalidDocument, DocumentTooLarge) as error:
+            raise HTTPException(422, str(error)) from error
+        filename = job.download_name(extension)
+        encoded = quote(filename)
+        headers["Content-Disposition"] = (
+            f'attachment; filename="{filename}"'
+            if filename == encoded
+            else f"attachment; filename*=utf-8''{encoded}"
+        )
+        return Response(content, media_type=media, headers=headers)
+    return FileResponse(
+        path, filename=job.download_name("docx"), media_type=DOCX_MEDIA_TYPE
+    )
 
 
 @router.post("/{job_id}/validate-pdf")
@@ -418,8 +492,6 @@ def source_thumbnail(
     page: Annotated[int, Query(ge=1)] = 1,
     size: Annotated[int, Query(ge=96, le=1500)] = 1500,
 ):
-    from pypdfium2 import PdfiumError
-
     job = _require_job(request.app.state.jobs, job_id)
     if job.source_format != SourceFormat.PDF:
         raise HTTPException(415, "L’aperçu est disponible pour les PDF.")

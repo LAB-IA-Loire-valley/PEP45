@@ -6,7 +6,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { ReviewEditor } from "../src/ReviewEditor";
+import { ReviewEditor } from "../src/review/ReviewEditor";
 import * as api from "../src/api";
 vi.mock("../src/api", async (original) => ({
   ...(await original<typeof api>()),

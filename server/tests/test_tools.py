@@ -1,6 +1,6 @@
 from uuid import uuid4
 
-from src.adapters.job_files import JobFiles
+from src.adapters.storage.job_files import JobFiles
 
 
 def test_fonts_catalogue_is_sorted_and_has_builtin_fonts(client):

@@ -76,6 +76,14 @@ class OcrTable:
 
 
 @dataclass(frozen=True)
+class WorkHint:
+    """The pupil's action and the target block in the original page."""
+
+    kind: Literal["short", "trace", "support", "unknown"]
+    block: int | None = None
+
+
+@dataclass(frozen=True)
 class Exercise:
     """Half-open range of blocks belonging to one task on the source page."""
 
@@ -83,6 +91,7 @@ class Exercise:
     end: int
     box: SourceBox
     number: int | None = None
+    work: WorkHint | None = None
 
 
 @dataclass(frozen=True)

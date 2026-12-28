@@ -15,10 +15,10 @@ from pdf_samples import build_pdf
 from PIL import Image, ImageDraw
 from sqlalchemy import delete
 
-from src.adapters.database import build_engine
-from src.adapters.jobs import jobs
-from src.adapters.ollama_text import OllamaInstructionAdapter
-from src.adapters.ollama_vision import OllamaPageReviewer
+from src.adapters.ai.ollama_text import OllamaInstructionAdapter
+from src.adapters.ai.ollama_vision import OllamaPageReviewer
+from src.adapters.storage.database import build_engine
+from src.adapters.storage.jobs import jobs
 from src.api.main import create_app
 from src.domain.jobs import SourceFormat
 from src.domain.ocr import OcrPage, OcrParagraph, OcrTable, OcrWord
@@ -38,7 +38,8 @@ def test_pdf_pedagogical_marks_survive_worker_and_regeneration(
         b"BT /F2 14 Tf 40 320 Td (Tout est en gras.) Tj ET",
     )
     monkeypatch.setattr(
-        "src.adapters.review.render_document", lambda *a, **k: (["", "", ""], None)
+        "src.adapters.review.document.render_document",
+        lambda *a, **k: (["", "", ""], None),
     )
     with TestClient(job_app) as client:
         profile = client.post(
@@ -118,7 +119,7 @@ def test_review_signals_an_ambiguous_table_after_regeneration(
         column_widths=(1, 1, 1, 1, 1),
     )
     monkeypatch.setattr(
-        "src.adapters.ocr.recognize_pdf_page",
+        "src.adapters.pdf.ocr.recognize_pdf_page",
         lambda _pdf, number, **_: OcrPage(number, (), paragraphs=(table,)),
     )
 
@@ -126,7 +127,7 @@ def test_review_signals_an_ambiguous_table_after_regeneration(
         source_pages[1] = [1]
         return [""], None
 
-    monkeypatch.setattr("src.adapters.review.render_document", render)
+    monkeypatch.setattr("src.adapters.review.document.render_document", render)
     with TestClient(job_app) as client:
         profile = client.post(
             "/profiles",
@@ -202,6 +203,7 @@ def test_job_api_queues_tracks_and_downloads_a_docx(job_app, profile_settings):
         download = client.get(job["result_url"])
         assert download.status_code == 200
         assert "attachment" in download.headers["Content-Disposition"]
+        assert "test.docx" in download.headers["Content-Disposition"]
         paragraph = Document(BytesIO(download.content)).paragraphs[0]
         assert paragraph.text == "Complète : ______"
         assert paragraph.runs[0].font.size.pt == profile_settings["font_size"]
@@ -350,6 +352,31 @@ def test_job_api_handles_simple_and_visual_pdfs(
         paragraph = next(p for p in doc.paragraphs if p.text == expected_text)
         assert paragraph.runs[0].font.size.pt == profile_settings["font_size"]
         client.delete(f"/profiles/{profile_id}")
+
+
+def test_visual_preview_serves_scanned_pages_without_creating_a_job(job_app):
+    with TestClient(job_app) as client:
+        base = "/adaptations/jobs/pdf-preview"
+        preview = client.post(
+            base,
+            data={"visual": "true"},
+            files={"document": ("scan.pdf", build_scan(page_count=2))},
+        )
+        assert preview.status_code == 200
+        data = preview.json()
+        assert data["page_count"] == 2
+        url = base + "/" + data["preview_id"]
+        for page in [1, 2]:
+            result = client.get(f"{url}/{page}")
+            assert result.status_code == 200
+            assert result.headers["content-type"] == "image/png"
+            assert "no-store" in result.headers["cache-control"]
+            with Image.open(BytesIO(result.content)) as image:
+                assert image.getextrema()[0][0] < 255
+        assert client.get(url + "/3").status_code == 404
+        assert client.get("/adaptations/jobs").json()["items"] == []
+        assert client.delete(url).status_code == 204
+        assert client.get(url + "/1").status_code == 404
 
 
 def test_preview_and_selected_pdf_pages_skip_an_unselected_visual_page(
@@ -583,7 +610,7 @@ def test_uncertain_ocr_words_are_highlighted_in_the_word_export(
     def recognize(_source, number, **_options):
         return OcrPage(number, ((OcrWord("Texte", False), OcrWord("incertain", True)),))
 
-    monkeypatch.setattr("src.adapters.ocr.recognize_pdf_page", recognize)
+    monkeypatch.setattr("src.adapters.pdf.ocr.recognize_pdf_page", recognize)
     with TestClient(job_app) as client:
         profile = client.post("/profiles", json=profile_settings).json()
         response = client.post(
@@ -609,7 +636,7 @@ def test_one_pdf_job_accepts_and_exports_the_explicit_range_of_400_pages(
     def recognize(_pdf, number, **_options):
         return OcrPage(number, ((OcrWord(f"Repère {number}", False),),))
 
-    monkeypatch.setattr("src.adapters.ocr.recognize_pdf_page", recognize)
+    monkeypatch.setattr("src.adapters.pdf.ocr.recognize_pdf_page", recognize)
     source = build_pdf(*([b"10 10 m 30 30 l S"] * 400))
     with TestClient(job_app) as client:
         profile = client.post("/profiles", json=profile_settings).json()
@@ -814,7 +841,7 @@ def test_review_changes_only_the_selected_page_and_rejects_stale_edits(
 
 
 def test_render_detects_split_exercise():
-    from src.adapters import review
+    from src.adapters.review import document as review
 
     assert review.split_exercise(
         "Mon chat a 3 jouets. Combien lui reste-t-il ?",
@@ -915,7 +942,7 @@ def test_approved_pdf_keeps_the_validated_version_during_new_revisions(
         path.with_suffix(".pdf").write_bytes(build_pdf(stream))
         return [content], ""
 
-    monkeypatch.setattr("src.adapters.review.render_document", render)
+    monkeypatch.setattr("src.adapters.review.document.render_document", render)
     with TestClient(job_app) as client:
         profile = client.post(
             "/profiles",
@@ -1086,7 +1113,7 @@ def test_dtbook_routes_only_eligible_content_to_models(
         return json.dumps({"consignes": [{"bloc": 1, "texte": proposal}]})
 
     monkeypatch.setattr("src.worker.main.render_document", render)
-    monkeypatch.setattr("src.adapters.ollama_vision._generate", look)
+    monkeypatch.setattr("src.adapters.ai.ollama_vision._generate", look)
     source = _dtbook_exercise_zip(described=described, grouped=grouped)
     with TestClient(job_app) as client:
         profile = client.post(
@@ -1168,7 +1195,7 @@ def test_review_settings_keep_edits_and_last_final_pdf(
         )
         return [content], ""
 
-    monkeypatch.setattr("src.adapters.review.render_document", render)
+    monkeypatch.setattr("src.adapters.review.document.render_document", render)
     with TestClient(job_app) as client:
         profile = client.post("/profiles", json=profile_settings).json()
         pdf = build_pdf(b"BT /F1 14 Tf 50 350 Td (Alpha) Tj ET")
@@ -1227,7 +1254,8 @@ def test_review_settings_keep_edits_and_last_final_pdf(
             == 409
         )
         monkeypatch.setattr(
-            "src.adapters.review.render_document", lambda *_args, **_kwargs: ([], "")
+            "src.adapters.review.document.render_document",
+            lambda *_args, **_kwargs: ([], ""),
         )
         before_failure = client.get(url + "/result").content
         failed = client.put(

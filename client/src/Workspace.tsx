@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -9,27 +10,31 @@ import {
 import {
   createJob,
   listProfiles,
-  previewPdf,
-  type PdfPreview,
+  openPdfPreview,
+  closePdfPreview,
+  renderPdfPage,
+  type VisualPreview,
   type Profile,
   type ProfileOverrides,
   type AdaptationSettings,
 } from "./api";
-import { DocumentEditor } from "./ReviewEditor";
-import { JobHistory } from "./JobHistory";
-import { Icon, type IconName } from "./Icon";
-import { ProfilesView } from "./ProfilesView";
-import { ProfileEditor } from "./ProfileEditor";
+import { DocumentEditor } from "./review/ReviewEditor";
+import { ConversionView } from "./conversion/ConversionView";
+import { DocumentPicker } from "./components/DocumentPicker";
+import { PdfReader, type RenderPage } from "./components/PdfReader";
+import { JobHistory } from "./jobs/JobHistory";
+import { Icon, type IconName } from "./components/Icon";
+import { ProfilesView } from "./profiles/ProfilesView";
+import { ProfileEditor } from "./profiles/ProfileEditor";
 import {
   isActive,
   messageFrom,
   useJobPolling,
   useJobTracking,
-} from "./useJobTracking";
+} from "./jobs/useJobTracking";
 
 type Profiles = { items: Profile[]; loading: boolean; error: string };
 const number = new Intl.NumberFormat("fr-FR");
-const fileSize = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 });
 const allowedDocxSize = 10 * 1024 * 1024;
 const emphasisSummary = {
   box: "Encadrement",
@@ -51,6 +56,14 @@ const views = {
     description: "Importez un manuel et choisissez le profil à appliquer.",
     icon: "document",
     key: "1",
+  },
+  convertir: {
+    label: "Convertir",
+    title: "Convertir un document",
+    description:
+      "Changez de format en conservant le contenu et les consignes d’origine.",
+    icon: "convert",
+    key: "5",
   },
   profils: {
     label: "Profils",
@@ -90,11 +103,12 @@ type View = WorkspaceView | "editeur";
 const viewOrder: WorkspaceView[] = [
   "accueil",
   "adapter",
+  "convertir",
   "profils",
   "suivi",
   "parametres",
 ];
-const homeActions = ["adapter", "profils", "suivi"] as const;
+const homeActions = ["adapter", "convertir", "profils", "suivi"] as const;
 
 function readView(): View {
   const view = window.location.hash.slice(1);
@@ -127,7 +141,7 @@ function readEditorId() {
 export function Workspace() {
   const [editorId, setEditorId] = useState(readEditorId);
   const [view, setView] = useState(readView);
-  const [submitted, setSubmitted] = useState(false);
+  const [submittedName, setSubmittedName] = useState("");
   const [profiles, setProfiles] = useState<Profiles>({
     items: [],
     loading: true,
@@ -143,16 +157,14 @@ export function Workspace() {
   const [profileNotice, setProfileNotice] = useState("");
   const [overrides, setOverrides] = useState<ProfileOverrides | null>(null);
   const [file, setFile] = useState<File | null>(null);
-  const [dragging, setDragging] = useState(false);
   const [pages, setPages] = useState("");
   const [isbnEan, setIsbnEan] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
-  const [preview, setPreview] = useState<PdfPreview | null>(null);
+  const [preview, setPreview] = useState<VisualPreview | null>(null);
   const [previewError, setPreviewError] = useState("");
   const [previewLoading, setPreviewLoading] = useState(false);
   const previewRequest = useRef<AbortController | null>(null);
-  const fileInput = useRef<HTMLInputElement>(null);
   const tracker = useJobTracking();
   const pdf = file !== null && /\.pdf$/i.test(file.name);
   const locked = submitting;
@@ -169,6 +181,7 @@ export function Workspace() {
   useEffect(() => {
     const onHashChange = () => {
       if (window.location.hash !== "#view-title") {
+        setSubmittedName("");
         setView(readView());
         setEditorId(readEditorId());
       }
@@ -194,6 +207,7 @@ export function Workspace() {
     // The editor guards hash navigation when corrections are unsaved.
     if (view === "editeur" && event) return true;
     event?.preventDefault();
+    setSubmittedName("");
     if (window.location.hash !== "#" + target)
       window.history.pushState(null, "", "#" + target);
     setView(target);
@@ -260,6 +274,19 @@ export function Workspace() {
   }, [profileRefresh]);
 
   useEffect(() => () => previewRequest.current?.abort(), []);
+  useEffect(() => {
+    if (preview)
+      return () => {
+        void closePdfPreview(preview.preview_id);
+      };
+  }, [preview]);
+  const drawPage = useCallback<RenderPage>(
+    async (page, canvas, signal) => {
+      if (preview)
+        await renderPdfPage(preview.preview_id, page, canvas, signal);
+    },
+    [preview],
+  );
 
   function applySavedProfile(saved: Profile) {
     setLibraryVersion((value) => value + 1);
@@ -297,7 +324,6 @@ export function Workspace() {
   }
 
   function selectFile(next: File) {
-    setSubmitted(false);
     if (file) setOverrides(null);
     clearPreview();
     setPages("");
@@ -311,7 +337,6 @@ export function Workspace() {
       setFile(next);
       setFormError("");
     }
-    if (fileInput.current) fileInput.current.value = "";
   }
 
   async function showPreview() {
@@ -322,8 +347,9 @@ export function Workspace() {
     setPreviewLoading(true);
     setPreviewError("");
     try {
-      const result = await previewPdf(file, controller.signal);
-      if (!controller.signal.aborted) setPreview(result);
+      const result = await openPdfPreview(file, controller.signal);
+      if (controller.signal.aborted) void closePdfPreview(result.preview_id);
+      else setPreview(result);
     } catch (error) {
       if (!controller.signal.aborted) setPreviewError(messageFrom(error));
     } finally {
@@ -345,7 +371,11 @@ export function Workspace() {
         ...(overrides ? { overrides } : {}),
       });
       tracker.track(next, file.name, activeProfile.name);
-      setSubmitted(true);
+      clearPreview();
+      if (readView() === "adapter") {
+        navigate("suivi");
+        setSubmittedName(file.name);
+      }
     } catch (error) {
       setFormError(messageFrom(error));
     } finally {
@@ -354,7 +384,6 @@ export function Workspace() {
   }
 
   function reset() {
-    setSubmitted(false);
     setOverrides(null);
     clearPreview();
     setFile(null);
@@ -443,7 +472,14 @@ export function Workspace() {
         />
       ) : (
         currentView && (
-          <main className="workspace" key={view}>
+          <main
+            className={
+              submittedName && view === "suivi"
+                ? "workspace slide-to-history"
+                : "workspace"
+            }
+            key={view}
+          >
             <div className="page-intro">
               <div className="intro-body">
                 <h1 id="view-title" tabIndex={-1}>
@@ -531,6 +567,7 @@ export function Workspace() {
                 </dl>
               </section>
             )}
+            {view === "convertir" && <ConversionView />}
             {view === "adapter" && (
               <form onSubmit={submit} className="adapt-form">
                 <fieldset disabled={locked} className="workspace-grid">
@@ -540,47 +577,12 @@ export function Workspace() {
                   >
                     <h2 id="document-title">Document source</h2>
                     <div className="field">
-                      <label
-                        className={`dropzone${dragging ? " dragging" : ""}${locked ? " locked" : ""}`}
-                        onDragOver={(event) => {
-                          event.preventDefault();
-                          if (!locked) setDragging(true);
-                        }}
-                        onDragLeave={() => setDragging(false)}
-                        onDrop={(event) => {
-                          event.preventDefault();
-                          setDragging(false);
-                          if (!locked && event.dataTransfer.files[0])
-                            selectFile(event.dataTransfer.files[0]);
-                        }}
-                      >
-                        <input
-                          type="file"
-                          className="visually-hidden"
-                          ref={fileInput}
-                          accept=".pdf,.docx,.xml,.zip"
-                          aria-label={
-                            file ? "Changer le fichier" : "Choisir un fichier"
-                          }
-                          onChange={(event) => {
-                            const next = event.target.files?.[0];
-                            if (next) selectFile(next);
-                          }}
-                        />
-                        <span className="upload-icon" aria-hidden="true">
-                          {file ? "✓" : "↑"}
-                        </span>
-                        <span className="drop-copy">
-                          <strong>
-                            {file ? file.name : "Choisir un fichier"}
-                          </strong>
-                          <span>
-                            {file
-                              ? `${fileSize.format(file.size / 1024)} Kio · Cliquer pour remplacer`
-                              : "ou le glisser ici · PDF, Word, DTBook (XML ou ZIP)"}
-                          </span>
-                        </span>
-                      </label>
+                      <DocumentPicker
+                        file={file}
+                        locked={locked}
+                        onSelect={selectFile}
+                        onRename={setFile}
+                      />
                     </div>
 
                     {pdf && (
@@ -619,10 +621,18 @@ export function Workspace() {
                           <button
                             className="secondary-button"
                             type="button"
-                            onClick={() => void showPreview()}
+                            onClick={() =>
+                              preview ? clearPreview() : void showPreview()
+                            }
+                            aria-expanded={!!preview}
                             disabled={previewLoading}
                           >
-                            {previewLoading ? "Chargement…" : "Aperçu du PDF"}
+                            <Icon name={preview ? "close" : "eye"} size={17} />
+                            {previewLoading
+                              ? "Chargement…"
+                              : preview
+                                ? "Fermer l’aperçu"
+                                : "Aperçu du PDF"}
                           </button>
                         </div>
                         <p id="pages-hint" className="field-hint">
@@ -634,14 +644,10 @@ export function Workspace() {
                           </p>
                         )}
                         {preview && (
-                          <div className="preview" aria-live="polite">
-                            <strong>
-                              {preview.page_count}{" "}
-                              {preview.page_count === 1 ? "page" : "pages"} ·
-                              Aperçu de la page {preview.page}
-                            </strong>
-                            <p>{preview.limitation || preview.text}</p>
-                          </div>
+                          <PdfReader
+                            pageCount={preview.page_count}
+                            renderPage={drawPage}
+                          />
                         )}
                       </div>
                     )}
@@ -704,48 +710,65 @@ export function Workspace() {
                         ))}
                       </select>
                       {activeProfile && typography && (
-                        <div className="profile-summary" id="profile-summary">
-                          <p>
-                            <strong>{activeProfile.name}</strong>
-                            <span>
-                              {activeProfile.author
-                                ? `Auteur : ${activeProfile.author}`
-                                : "Auteur non renseigné"}
-                            </span>
-                          </p>
-                          <p className="profile-format">
-                            {typography.font} · {typography.font_size} pt ·
-                            Interligne {number.format(typography.line_spacing)}
-                            {typography.bold ? " · Gras" : ""}
-                            {typography.uppercase ? " · Capitales" : ""}
-                            {typography.letter_spacing !== null
-                              ? ` · Interlettrage ${typography.letter_spacing} pt`
-                              : ""}
-                            {typography.grayscale ? " · Texte en gris" : ""}
-                            {typography.preserve_script
-                              ? " · Script conservé"
-                              : ""}
-                            {typography.fit_tables ? " · Tableaux ajustés" : ""}
-                            {typography.table_border_width != null
-                              ? ` · Contour des tableaux ${number.format(typography.table_border_width)} pt`
-                              : ""}
-                            {boldEmphasis !== "preserve"
-                              ? ` · ${emphasisSummary[boldEmphasis]} du gras d’origine`
-                              : ""}
-                            {underlineEmphasis !== "preserve"
-                              ? ` · ${emphasisSummary[underlineEmphasis]} du soulignement d’origine`
-                              : ""}
-                          </p>
+                        <div
+                          className="profile-summary"
+                          id="profile-summary"
+                          key={activeProfile.id}
+                        >
+                          <span className="profile-author">
+                            {activeProfile.author
+                              ? `Auteur : ${activeProfile.author}`
+                              : "Auteur non renseigné"}
+                          </span>
+                          <ul className="profile-format">
+                            <li>
+                              <Icon name="type" size={16} />
+                              {typography.font} · {typography.font_size} pt
+                            </li>
+                            <li>
+                              <Icon name="spacing" size={16} />
+                              Interligne{" "}
+                              {number.format(typography.line_spacing)}
+                            </li>
+                            {typography.bold && <li>Gras</li>}
+                            {typography.uppercase && <li>Capitales</li>}
+                            {typography.letter_spacing !== null && (
+                              <li>
+                                Interlettrage {typography.letter_spacing} pt
+                              </li>
+                            )}
+                            {typography.grayscale && <li>Texte en gris</li>}
+                            {typography.preserve_script && (
+                              <li>Script conservé</li>
+                            )}
+                            {typography.fit_tables && (
+                              <li>
+                                <Icon name="table" size={16} />
+                                Tableaux ajustés
+                              </li>
+                            )}
+                            {typography.table_border_width != null && (
+                              <li>
+                                Contour des tableaux{" "}
+                                {number.format(typography.table_border_width)}{" "}
+                                pt
+                              </li>
+                            )}
+                            {boldEmphasis !== "preserve" && (
+                              <li>
+                                {emphasisSummary[boldEmphasis]} du gras
+                                d’origine
+                              </li>
+                            )}
+                            {underlineEmphasis !== "preserve" && (
+                              <li>
+                                {emphasisSummary[underlineEmphasis]} du
+                                soulignement d’origine
+                              </li>
+                            )}
+                          </ul>
                         </div>
                       )}
-                      <a
-                        className="browse-profiles"
-                        href="#profils"
-                        onClick={(e) => navigate("profils", e)}
-                      >
-                        <Icon name="search" size={16} />
-                        Parcourir tous les profils
-                      </a>
                       {profiles.error && (
                         <div className="field-message" role="alert">
                           <p>{profiles.error}</p>
@@ -764,6 +787,14 @@ export function Workspace() {
                           <p className="field-hint">Aucun profil disponible.</p>
                         )}
                       <div className="profile-actions">
+                        <a
+                          className="browse-profiles"
+                          href="#profils"
+                          onClick={(e) => navigate("profils", e)}
+                        >
+                          <Icon name="search" size={17} />
+                          Parcourir tous les profils
+                        </a>
                         <button
                           className="secondary-button"
                           type="button"
@@ -773,26 +804,29 @@ export function Workspace() {
                             setProfileEditor("new");
                           }}
                         >
+                          <Icon name="plus" size={18} />
                           Créer un profil
                         </button>
                         {activeProfile && (
                           <button
-                            className="text-button"
+                            className="secondary-button"
                             type="button"
                             onClick={() => {
                               setProfileNotice("");
                               setProfileEditor(activeProfile);
                             }}
                           >
+                            <Icon name="edit" size={17} />
                             Modifier le profil
                           </button>
                         )}
                         {activeProfile && (
                           <button
-                            className="text-button"
+                            className="secondary-button"
                             type="button"
                             onClick={() => setProfileEditor("temporary")}
                           >
+                            <Icon name="settings" size={18} />
                             Ajuster pour ce document
                           </button>
                         )}
@@ -824,16 +858,6 @@ export function Workspace() {
                     {formError ? (
                       <p className="form-error" role="alert">
                         {formError}
-                      </p>
-                    ) : submitted ? (
-                      <p className="submission-notice" role="status">
-                        Adaptation ajoutée à la file.{" "}
-                        <a
-                          href="#suivi"
-                          onClick={(event) => navigate("suivi", event)}
-                        >
-                          Voir le suivi
-                        </a>
                       </p>
                     ) : (
                       <p className="field-hint">Sortie en Word éditable</p>
@@ -889,7 +913,28 @@ export function Workspace() {
               </>
             )}
             {view === "suivi" && (
-              <JobHistory tracked={tracker.items} onRetry={tracker.retry} />
+              <>
+                {submittedName && (
+                  <div className="submission-notice" role="status">
+                    <span className="submission-icon">
+                      <Icon name="check" />
+                    </span>
+                    <div>
+                      <strong>Adaptation ajoutée à la file.</strong>
+                      <span>{submittedName}</span>
+                    </div>
+                    <button
+                      className="icon-button"
+                      type="button"
+                      aria-label="Masquer la confirmation"
+                      onClick={() => setSubmittedName("")}
+                    >
+                      <Icon name="close" size={17} />
+                    </button>
+                  </div>
+                )}
+                <JobHistory tracked={tracker.items} onRetry={tracker.retry} />
+              </>
             )}
           </main>
         )

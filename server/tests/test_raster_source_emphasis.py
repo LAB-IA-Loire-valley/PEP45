@@ -2,7 +2,7 @@ from io import BytesIO
 
 from PIL import Image, ImageDraw, ImageFont
 
-from src.adapters.pdf_raster_emphasis import add_raster_emphasis
+from src.adapters.pdf.pdf_raster_emphasis import add_raster_emphasis
 from src.domain.ocr import OcrPage, OcrWord, SourceBox
 
 

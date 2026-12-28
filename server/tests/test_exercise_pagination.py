@@ -5,8 +5,8 @@ import pytest
 from PIL import Image
 from pypdfium2 import PdfDocument
 
-from src.adapters.review import Review, render_document
-from src.adapters.word import WordFormatter
+from src.adapters.review.document import Review, render_document
+from src.adapters.word.formatter import WordFormatter
 from src.domain.ocr import (
     Exercise,
     OcrPage,

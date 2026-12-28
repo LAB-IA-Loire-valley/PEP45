@@ -4,9 +4,9 @@ from docx import Document
 from pdf_samples import build_pdf
 from PIL import Image, ImageDraw
 
-from src.adapters.ocr import open_pdf_ocr
-from src.adapters.surya_reader import parse_surya_page
-from src.adapters.word import WordFormatter
+from src.adapters.ai.surya_reader import parse_surya_page
+from src.adapters.pdf.ocr import open_pdf_ocr
+from src.adapters.word.formatter import WordFormatter
 from src.domain.ocr import OcrParagraph
 from src.domain.profiles import ProfileSettings
 
@@ -126,7 +126,7 @@ def test_native_blank_is_recovered_before_unit():
 
 
 def test_visual_review_checks_exercises_independently(monkeypatch):
-    from src.adapters import ollama_vision
+    from src.adapters.ai import ollama_vision
 
     calls = []
 
@@ -145,7 +145,7 @@ def test_visual_review_checks_exercises_independently(monkeypatch):
 
 
 def test_response_lines_are_kept_in_horizontal_order_even_with_descenders():
-    from src.adapters import exercises
+    from src.adapters.exercises import structure as exercises
     from src.domain.ocr import OcrWord, SourceBox
 
     words = [
@@ -160,7 +160,7 @@ def test_response_lines_are_kept_in_horizontal_order_even_with_descenders():
 
 
 def test_numbered_problems_sort_three_units_and_keep_their_own_question():
-    from src.adapters.exercises import group_exercises
+    from src.adapters.exercises.structure import group_exercises
     from src.domain.ocr import OcrPage, OcrWord, SourceBox
 
     blocks = tuple(
@@ -179,7 +179,7 @@ def test_numbered_problems_sort_three_units_and_keep_their_own_question():
 
 
 def test_separate_number_keeps_the_instruction_and_picture_together():
-    from src.adapters.exercises import group_exercises
+    from src.adapters.exercises.structure import group_exercises
     from src.domain.ocr import OcrPage, OcrWord, SourceBox
 
     blocks = tuple(
@@ -192,7 +192,7 @@ def test_separate_number_keeps_the_instruction_and_picture_together():
 
 
 def test_fill_line_never_substitutes_a_guessed_digit():
-    from src.adapters.exercises import fill_line
+    from src.adapters.exercises.structure import fill_line
     from src.domain.ocr import OcrWord, SourceBox
 
     words = [
@@ -208,7 +208,7 @@ def test_fill_line_never_substitutes_a_guessed_digit():
 
 
 def test_word_leaves_working_space_around_a_point_for_a_compass(profile_settings):
-    from src.adapters.exercises import group_exercises
+    from src.adapters.exercises.structure import group_exercises
     from src.domain.ocr import OcrPage, OcrWord, SourceBox, SourceFigure
 
     data = BytesIO()
@@ -236,7 +236,7 @@ def test_word_leaves_working_space_around_a_point_for_a_compass(profile_settings
 
 
 def test_answer_line_does_not_replace_a_native_unit():
-    from src.adapters.exercises import fill_line
+    from src.adapters.exercises.structure import fill_line
     from src.domain.ocr import OcrWord, SourceBox
 
     items = [
@@ -254,8 +254,8 @@ def test_answer_line_does_not_replace_a_native_unit():
 
 
 def test_matching_exercise_keeps_the_two_lists_and_dots_in_source_order():
-    from src.adapters.exercises import fuse_native
-    from src.adapters.pdf_native import NativeLayer
+    from src.adapters.exercises.structure import fuse_native
+    from src.adapters.pdf.pdf_native import NativeLayer
     from src.domain.ocr import OcrPage, OcrWord, SourceBox, SourceFigure
 
     data = BytesIO()
@@ -279,8 +279,8 @@ def test_matching_exercise_keeps_the_two_lists_and_dots_in_source_order():
 
 
 def test_illustrated_surya_grid_replaces_duplicate_figures_and_table(profile_settings):
-    from src.adapters.exercises import fuse_native
-    from src.adapters.pdf_native import NativeLayer
+    from src.adapters.exercises.structure import fuse_native
+    from src.adapters.pdf.pdf_native import NativeLayer
     from src.domain.ocr import OcrPage, OcrWord, SourceBox, SourceFigure
 
     data = BytesIO()
@@ -337,7 +337,7 @@ def test_illustrated_surya_grid_replaces_duplicate_figures_and_table(profile_set
 
 
 def test_spacing_in_partial_words_follows_only_matching_visual_characters():
-    from src.adapters.exercises import fill_line
+    from src.adapters.exercises.structure import fill_line
     from src.domain.ocr import OcrWord, SourceBox
 
     fragments = [

@@ -6,7 +6,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Form, HTTPException, Response, UploadFile
 
-from src.adapters.word import (
+from src.adapters.word.formatter import (
     DOCX_MEDIA_TYPE,
     DocumentTooLarge,
     InvalidDocument,
@@ -21,6 +21,20 @@ MAX_SOURCE_BYTES = 10 * MIB
 MAX_PDF_SOURCE_BYTES = int(getenv("PEP45_MAX_PDF_MIB", "256")) * MIB
 if MAX_PDF_SOURCE_BYTES < MIB:
     raise ValueError("PEP45_MAX_PDF_MIB doit être un nombre entier positif.")
+
+
+def upload_format(document: UploadFile) -> SourceFormat:
+    extension = PurePath(document.filename or "").suffix.lower()
+    try:
+        source_format = (
+            SourceFormat.XML if extension == ".zip" else SourceFormat(extension[1:])
+        )
+    except ValueError as error:
+        raise HTTPException(
+            415, "Choisissez un PDF, un DOCX ou un DTBook (XML ou ZIP)."
+        ) from error
+    validate_upload(document, source_format)
+    return source_format
 
 
 def validate_upload(document: UploadFile, source_format: SourceFormat) -> None:

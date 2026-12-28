@@ -3,12 +3,13 @@ from pathlib import Path
 
 from fastapi import FastAPI
 
-from src.adapters.database import build_engine
-from src.adapters.fonts import list_fonts
-from src.adapters.job_files import JobFiles
-from src.adapters.jobs import JobQueue
-from src.adapters.profiles import ProfileRepository
+from src.adapters.reading.fonts import list_fonts
+from src.adapters.storage.database import build_engine
+from src.adapters.storage.job_files import JobFiles
+from src.adapters.storage.jobs import JobQueue
+from src.adapters.storage.profiles import ProfileRepository
 from src.api.adaptations import router as adaptations_router
+from src.api.conversions import router as conversions_router
 from src.api.jobs import router as jobs_router
 from src.api.profiles import router as profiles_router
 
@@ -31,6 +32,7 @@ def create_app(
     app.state.job_files = JobFiles(storage_dir)
     app.include_router(profiles_router)
     app.include_router(adaptations_router)
+    app.include_router(conversions_router)
     app.include_router(jobs_router)
 
     @app.get("/fonts")

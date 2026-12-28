@@ -2,8 +2,11 @@ from io import BytesIO
 
 from docx import Document
 
-from src.adapters.column_layout import reconstruct_columns, reconstruct_numbered_heading
-from src.adapters.word import WordFormatter
+from src.adapters.pdf.column_layout import (
+    reconstruct_columns,
+    reconstruct_numbered_heading,
+)
+from src.adapters.word.formatter import WordFormatter
 from src.domain.ocr import OcrPage, OcrWord, SourceBox
 from src.domain.profiles import ProfileSettings
 
