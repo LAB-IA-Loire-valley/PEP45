@@ -48,6 +48,7 @@ MAX_ATTEMPTS = 3
 def _job(row: RowMapping) -> Job:
     return Job(
         id=row.id,
+        document_name=row.document_name,
         profile=Profile.model_validate(row.profile_snapshot),
         source_format=SourceFormat(row.source_format),
         selected_pages=tuple(row.selected_pages)

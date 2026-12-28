@@ -18,7 +18,7 @@ from src.adapters.word.formatter import (
 from src.api.adaptations import validate_upload
 from src.api.profiles import Repository, require_profile
 from src.domain.book_reference import normalize_book_reference
-from src.domain.jobs import Job, JobStatus, SourceFormat
+from src.domain.jobs import Job, JobStatus, SourceFormat, document_name
 from src.domain.pdf_pages import parse_page_selection
 from src.domain.profiles import ProfileOverrides, TranscriberNote
 
@@ -115,13 +115,7 @@ def create_adaptation_job(
         source_format=source_format,
         selected_pages=selected_pages,
         isbn_ean=book_reference,
-        document_name="".join(
-            c
-            for c in (document.filename or "Document")
-            .replace("\\", "/")
-            .rsplit("/", 1)[-1]
-            if c.isprintable()
-        )[:255],
+        document_name=document_name(document.filename),
     )
     response.headers["Location"] = str(
         request.url_for("get_adaptation_job", job_id=job_id).path
@@ -241,13 +235,15 @@ def download_adaptation_result(
             raise HTTPException(404, "Le PDF de cette adaptation est indisponible.")
         return FileResponse(
             pdf,
-            filename="adaptation-finale.pdf" if final else "adaptation.pdf",
+            filename=job.download_name("pdf", final=final),
             media_type="application/pdf",
             headers={"Cache-Control": "no-store"},
         )
     if not path.is_file():
         raise HTTPException(503, "Le fichier résultat est indisponible.")
-    return FileResponse(path, filename="adaptation.docx", media_type=DOCX_MEDIA_TYPE)
+    return FileResponse(
+        path, filename=job.download_name("docx"), media_type=DOCX_MEDIA_TYPE
+    )
 
 
 @router.post("/{job_id}/validate-pdf")

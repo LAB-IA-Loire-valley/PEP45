@@ -203,6 +203,7 @@ def test_job_api_queues_tracks_and_downloads_a_docx(job_app, profile_settings):
         download = client.get(job["result_url"])
         assert download.status_code == 200
         assert "attachment" in download.headers["Content-Disposition"]
+        assert "test.docx" in download.headers["Content-Disposition"]
         paragraph = Document(BytesIO(download.content)).paragraphs[0]
         assert paragraph.text == "Complète : ______"
         assert paragraph.runs[0].font.size.pt == profile_settings["font_size"]
