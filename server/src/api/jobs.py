@@ -8,11 +8,17 @@ from docx import Document
 from fastapi import APIRouter, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, ValidationError
+from pypdfium2 import PdfiumError
 
 from src.adapters.dtbook.dtbook_export import export_dtbook
 from src.adapters.exports.powerpoint import PPTX_MEDIA_TYPE, export_powerpoint
 from src.adapters.pdf.pdf_text import preview_pdf_page
-from src.adapters.review.document import Review, image_of, render_document
+from src.adapters.review.document import (
+    Review,
+    image_of,
+    pdf_page_count,
+    render_document,
+)
 from src.adapters.storage.jobs import JobQueue
 from src.adapters.word.formatter import (
     DOCX_MEDIA_TYPE,
@@ -57,6 +63,11 @@ class PdfPreview(BaseModel):
     page: int
     text: str | None
     limitation: str | None
+
+
+class VisualPreview(BaseModel):
+    preview_id: UUID
+    page_count: int
 
 
 def _require_job(queue: JobQueue, job_id: UUID) -> Job:
@@ -127,11 +138,29 @@ def create_adaptation_job(
 
 @router.post("/pdf-preview")
 def preview_pdf(
-    document: UploadFile, page: Annotated[int, Form(ge=1)] = 1
-) -> PdfPreview:
+    request: Request,
+    document: UploadFile,
+    page: Annotated[int, Form(ge=1)] = 1,
+    visual: Annotated[bool, Form()] = False,
+) -> PdfPreview | VisualPreview:
     if PurePath(document.filename or "").suffix.lower() != ".pdf":
-        raise HTTPException(415, "L’aperçu textuel accepte uniquement les PDF.")
+        raise HTTPException(415, "L’aperçu accepte uniquement les PDF.")
     validate_upload(document, SourceFormat.PDF)
+    if visual:
+        files = request.app.state.job_files
+        preview_id = uuid4()
+        files.write_preview(preview_id, document.file)
+        path = files.preview_path(preview_id)
+        try:
+            count = pdf_page_count(path)
+            if not count:
+                raise PdfiumError("PDF vide")
+        except (PdfiumError, OSError, ValueError) as error:
+            path.unlink(missing_ok=True)
+            raise HTTPException(
+                422, "Le PDF est illisible, vide ou protégé."
+            ) from error
+        return VisualPreview(preview_id=preview_id, page_count=count)
     try:
         page_count, text, limitation = preview_pdf_page(document.file, page)
     except DocumentTooLarge as error:
@@ -141,6 +170,30 @@ def preview_pdf(
     return PdfPreview(
         page_count=page_count, page=page, text=text, limitation=limitation
     )
+
+
+@router.get("/pdf-preview/{preview_id}/{page}")
+def preview_image(request: Request, preview_id: UUID, page: int) -> Response:
+    files = request.app.state.job_files
+    files.expire_previews()
+    path = files.preview_path(preview_id)
+    if not path.is_file():
+        raise HTTPException(404, "L’aperçu a expiré. Ouvrez-le à nouveau.")
+    try:
+        image = image_of(path, page, size=1200)
+    except (IndexError, FileNotFoundError) as error:
+        raise HTTPException(404, "Page indisponible.") from error
+    except (PdfiumError, OSError, ValueError) as error:
+        raise HTTPException(422, "Impossible d’afficher cette page.") from error
+    return Response(
+        image, media_type="image/png", headers={"Cache-Control": "no-store"}
+    )
+
+
+@router.delete("/pdf-preview/{preview_id}", status_code=204)
+def close_preview(request: Request, preview_id: UUID) -> Response:
+    request.app.state.job_files.preview_path(preview_id).unlink(missing_ok=True)
+    return Response(status_code=204)
 
 
 @router.get("/{job_id}")
@@ -439,8 +492,6 @@ def source_thumbnail(
     page: Annotated[int, Query(ge=1)] = 1,
     size: Annotated[int, Query(ge=96, le=1500)] = 1500,
 ):
-    from pypdfium2 import PdfiumError
-
     job = _require_job(request.app.state.jobs, job_id)
     if job.source_format != SourceFormat.PDF:
         raise HTTPException(415, "L’aperçu est disponible pour les PDF.")

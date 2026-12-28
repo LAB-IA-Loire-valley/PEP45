@@ -353,6 +353,11 @@ def render_document(
         return [], "Rendu indisponible. Vérifier la pagination dans Word."
 
 
+def pdf_page_count(path: Path) -> int:
+    with PDF_LOCK, PdfDocument(path) as pdf:
+        return len(pdf)
+
+
 def image_of(path: Path, number: int, *, size: int = 1500) -> bytes:
     with PDF_LOCK, PdfDocument(path) as pdf:
         if not 1 <= number <= len(pdf):

@@ -354,6 +354,31 @@ def test_job_api_handles_simple_and_visual_pdfs(
         client.delete(f"/profiles/{profile_id}")
 
 
+def test_visual_preview_serves_scanned_pages_without_creating_a_job(job_app):
+    with TestClient(job_app) as client:
+        base = "/adaptations/jobs/pdf-preview"
+        preview = client.post(
+            base,
+            data={"visual": "true"},
+            files={"document": ("scan.pdf", build_scan(page_count=2))},
+        )
+        assert preview.status_code == 200
+        data = preview.json()
+        assert data["page_count"] == 2
+        url = base + "/" + data["preview_id"]
+        for page in [1, 2]:
+            result = client.get(f"{url}/{page}")
+            assert result.status_code == 200
+            assert result.headers["content-type"] == "image/png"
+            assert "no-store" in result.headers["cache-control"]
+            with Image.open(BytesIO(result.content)) as image:
+                assert image.getextrema()[0][0] < 255
+        assert client.get(url + "/3").status_code == 404
+        assert client.get("/adaptations/jobs").json()["items"] == []
+        assert client.delete(url).status_code == 204
+        assert client.get(url + "/1").status_code == 404
+
+
 def test_preview_and_selected_pdf_pages_skip_an_unselected_visual_page(
     job_app, profile_settings
 ):

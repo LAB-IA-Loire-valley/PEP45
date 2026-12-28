@@ -3,10 +3,13 @@ import os
 from pathlib import Path
 from shutil import copyfileobj
 from tempfile import NamedTemporaryFile
+from time import time
 from typing import BinaryIO
 from uuid import UUID
 
 from src.domain.jobs import SourceFormat
+
+PREVIEW_LIFETIME = 30 * 60
 
 
 class JobFiles:
@@ -32,6 +35,22 @@ class JobFiles:
 
     def write_result(self, job_id: UUID, claim_id: UUID, content: bytes) -> None:
         self._write(self.result_path(job_id, claim_id), content)
+
+    def preview_path(self, preview_id: UUID) -> Path:
+        return self.root / "previews" / f"{preview_id}.pdf"
+
+    def write_preview(self, preview_id: UUID, source: BinaryIO) -> None:
+        self.expire_previews()
+        self._write(self.preview_path(preview_id), source)
+
+    def expire_previews(self) -> None:
+        cutoff = time() - PREVIEW_LIFETIME
+        for path in (self.root / "previews").glob("*.pdf"):
+            try:
+                if path.stat().st_mtime < cutoff:
+                    path.unlink(missing_ok=True)
+            except FileNotFoundError:
+                continue
 
     def write_progress(self, job_id, claim_id, stage, page=None):
         path = self.result_path(job_id, claim_id).with_suffix(".progress.json")
