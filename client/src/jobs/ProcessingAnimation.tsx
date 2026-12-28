@@ -57,8 +57,12 @@ export function ProcessingAnimation({
         </div>
         <div className="paper-figure" />
         <div className="scan-beam" />
-        <div className="vision-corner a" />
-        <div className="vision-corner b" />
+        <div className="vision-frame">
+          <span className="vision-corner top-left" />
+          <span className="vision-corner top-right" />
+          <span className="vision-corner bottom-left" />
+          <span className="vision-corner bottom-right" />
+        </div>
         <div className="language-cursor" />
       </div>
       <div className="processing-copy">

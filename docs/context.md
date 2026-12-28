@@ -28,6 +28,8 @@ Mis à jour le 28 décembre 2026. Les repères et consignes (priorité 1) sont i
 
 **Suivi**. Après acceptation de l’adaptation, l’atelier ouvre Suivi avec une confirmation et une transition horizontale. Un échec conserve le formulaire.
 
+**Contrôle visuel**. Le cadre de Qwen Vision parcourt les quatre coins de la vignette et respecte la préférence de réduction des mouvements.
+
 ## Objectif et périmètre
 
 PEP45 est un **progiciel métier d’aide à la transcription et à l’adaptation de documents** pour PLANET, aux PEP du Loiret. Il est accessible depuis un navigateur, avec les documents, la base et les modèles hébergés localement. Le transcripteur importe le brut, applique un profil, relit la première version, la corrige si nécessaire et valide le résultat avant de le remettre à l’élève.

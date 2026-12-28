@@ -114,8 +114,14 @@ it("filters fonts and selects a family with the keyboard", () => {
     screen.getByRole("button", { name: /autre police.*DejaVu Sans/i }),
   ).toBeTruthy();
 });
-it("announces the actual processing stage and source page", () => {
-  render(<ProcessingAnimation progress={{ stage: "vision", page: 4 }} />);
+it("announces the actual processing stage and frames the four corners of the source page", () => {
+  const { container } = render(
+    <ProcessingAnimation jobId="job" progress={{ stage: "vision", page: 4 }} />,
+  );
+  expect(container.querySelectorAll(".vision-corner")).toHaveLength(4);
+  expect(
+    container.querySelector(".processing-thumbnail")?.getAttribute("src"),
+  ).toContain("page=4");
   expect(screen.getByRole("status").textContent).toContain(
     "Analyse des images",
   );
