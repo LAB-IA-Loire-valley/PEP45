@@ -189,6 +189,52 @@ export function previewPdf(
   });
 }
 
+export interface VisualPreview {
+  preview_id: string;
+  page_count: number;
+}
+
+export function openPdfPreview(file: File, signal: AbortSignal) {
+  const body = new FormData();
+  body.append("document", file);
+  body.append("visual", "true");
+  return request<VisualPreview>("/adaptations/jobs/pdf-preview", {
+    method: "POST",
+    body,
+    signal,
+  });
+}
+
+export function closePdfPreview(id: string) {
+  return fetch("/api/adaptations/jobs/pdf-preview/" + encodeURIComponent(id), {
+    method: "DELETE",
+    keepalive: true,
+  }).catch(() => undefined);
+}
+
+export async function renderPdfPage(
+  id: string,
+  page: number,
+  canvas: HTMLCanvasElement,
+  signal: AbortSignal,
+) {
+  const response = await fetch(
+    `/api/adaptations/jobs/pdf-preview/${encodeURIComponent(id)}/${page}`,
+    { signal },
+  );
+  if (!response.ok) throw new Error("Page indisponible");
+  const image = await createImageBitmap(await response.blob());
+  try {
+    if (signal.aborted) return;
+    canvas.width = image.width;
+    canvas.height = image.height;
+    canvas.style.aspectRatio = `${image.width} / ${image.height}`;
+    canvas.getContext("2d")?.drawImage(image, 0, 0);
+  } finally {
+    image.close();
+  }
+}
+
 export function getResultUrl(
   id: string,
   format: "docx" | "pdf" | "final-pdf" | "pptx" | "xml" = "docx",

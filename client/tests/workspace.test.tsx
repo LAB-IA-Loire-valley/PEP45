@@ -21,7 +21,8 @@ vi.mock("../src/api", async (importOriginal) => ({
   updateProfile: vi.fn(),
   createJob: vi.fn(),
   fetchJob: vi.fn(),
-  previewPdf: vi.fn(),
+  openPdfPreview: vi.fn(),
+  closePdfPreview: vi.fn(),
 }));
 
 const profile = {
@@ -54,6 +55,13 @@ const queued: api.AdaptationJob = {
 };
 
 beforeEach(() => {
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
   vi.resetAllMocks();
   sessionStorage.clear();
   window.history.replaceState(null, "", "/#adapter");
@@ -154,11 +162,9 @@ it("shows the profile name and author, and handles profiles with no author", asy
 });
 
 it("prepares a PDF and offers the Word download after successful processing", async () => {
-  vi.mocked(api.previewPdf).mockResolvedValue({
+  vi.mocked(api.openPdfPreview).mockResolvedValue({
     page_count: 42,
-    page: 1,
-    text: null,
-    limitation: "La page 1 nécessite un OCR local.",
+    preview_id: "preview-1",
   });
   vi.mocked(api.createJob).mockResolvedValue(queued);
   vi.mocked(api.fetchJob).mockResolvedValue({
@@ -178,7 +184,10 @@ it("prepares a PDF and offers the Word download after successful processing", as
   Object.defineProperty(file, "size", { value: 12 * 1024 * 1024 });
   await user.upload(screen.getByLabelText(/choisir un fichier/i), file);
   await user.click(screen.getByRole("button", { name: /aperçu du pdf/i }));
-  expect(await screen.findByText(/nécessite un OCR local/i)).toBeTruthy();
+  expect(
+    await screen.findByRole("region", { name: "Aperçu du PDF" }),
+  ).toBeTruthy();
+  expect(screen.getByRole("img", { name: "Page 42" })).toBeTruthy();
   await user.type(screen.getByLabelText(/pages à adapter/i), "2");
   await user.click(
     screen.getByRole("button", { name: /lancer l’adaptation/i }),

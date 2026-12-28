@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -9,14 +10,17 @@ import {
 import {
   createJob,
   listProfiles,
-  previewPdf,
-  type PdfPreview,
+  openPdfPreview,
+  closePdfPreview,
+  renderPdfPage,
+  type VisualPreview,
   type Profile,
   type ProfileOverrides,
   type AdaptationSettings,
 } from "./api";
 import { DocumentEditor } from "./review/ReviewEditor";
 import { DocumentPicker } from "./components/DocumentPicker";
+import { PdfReader, type RenderPage } from "./components/PdfReader";
 import { JobHistory } from "./jobs/JobHistory";
 import { Icon, type IconName } from "./components/Icon";
 import { ProfilesView } from "./profiles/ProfilesView";
@@ -147,7 +151,7 @@ export function Workspace() {
   const [isbnEan, setIsbnEan] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
-  const [preview, setPreview] = useState<PdfPreview | null>(null);
+  const [preview, setPreview] = useState<VisualPreview | null>(null);
   const [previewError, setPreviewError] = useState("");
   const [previewLoading, setPreviewLoading] = useState(false);
   const previewRequest = useRef<AbortController | null>(null);
@@ -258,6 +262,19 @@ export function Workspace() {
   }, [profileRefresh]);
 
   useEffect(() => () => previewRequest.current?.abort(), []);
+  useEffect(() => {
+    if (preview)
+      return () => {
+        void closePdfPreview(preview.preview_id);
+      };
+  }, [preview]);
+  const drawPage = useCallback<RenderPage>(
+    async (page, canvas, signal) => {
+      if (preview)
+        await renderPdfPage(preview.preview_id, page, canvas, signal);
+    },
+    [preview],
+  );
 
   function applySavedProfile(saved: Profile) {
     setLibraryVersion((value) => value + 1);
@@ -319,8 +336,9 @@ export function Workspace() {
     setPreviewLoading(true);
     setPreviewError("");
     try {
-      const result = await previewPdf(file, controller.signal);
-      if (!controller.signal.aborted) setPreview(result);
+      const result = await openPdfPreview(file, controller.signal);
+      if (controller.signal.aborted) void closePdfPreview(result.preview_id);
+      else setPreview(result);
     } catch (error) {
       if (!controller.signal.aborted) setPreviewError(messageFrom(error));
     } finally {
@@ -581,10 +599,18 @@ export function Workspace() {
                           <button
                             className="secondary-button"
                             type="button"
-                            onClick={() => void showPreview()}
+                            onClick={() =>
+                              preview ? clearPreview() : void showPreview()
+                            }
+                            aria-expanded={!!preview}
                             disabled={previewLoading}
                           >
-                            {previewLoading ? "Chargement…" : "Aperçu du PDF"}
+                            <Icon name={preview ? "close" : "eye"} size={17} />
+                            {previewLoading
+                              ? "Chargement…"
+                              : preview
+                                ? "Fermer l’aperçu"
+                                : "Aperçu du PDF"}
                           </button>
                         </div>
                         <p id="pages-hint" className="field-hint">
@@ -596,14 +622,10 @@ export function Workspace() {
                           </p>
                         )}
                         {preview && (
-                          <div className="preview" aria-live="polite">
-                            <strong>
-                              {preview.page_count}{" "}
-                              {preview.page_count === 1 ? "page" : "pages"} ·
-                              Aperçu de la page {preview.page}
-                            </strong>
-                            <p>{preview.limitation || preview.text}</p>
-                          </div>
+                          <PdfReader
+                            pageCount={preview.page_count}
+                            renderPage={drawPage}
+                          />
                         )}
                       </div>
                     )}

@@ -24,6 +24,8 @@ Mis à jour le 28 décembre 2026. Les repères et consignes (priorité 1) sont i
 
 **Renommage**. Le crayon permet de renommer le fichier dans Adapter avant l’envoi en préservant l’extension et la sélection de pages.
 
+**Lecteur PDF**. L’aperçu défilant charge les pages visibles et voisines, y compris les scans. La fermeture ou le remplacement du fichier libère l’aperçu.
+
 ## Objectif et périmètre
 
 PEP45 est un **progiciel métier d’aide à la transcription et à l’adaptation de documents** pour PLANET, aux PEP du Loiret. Il est accessible depuis un navigateur, avec les documents, la base et les modèles hébergés localement. Le transcripteur importe le brut, applique un profil, relit la première version, la corrige si nécessaire et valide le résultat avant de le remettre à l’élève.

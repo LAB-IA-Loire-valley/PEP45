@@ -693,18 +693,49 @@ select:disabled {
 .page-controls input {
   flex: 1;
 }
-.preview {
-  margin-top: 10px;
-  padding: 11px 12px;
-  border-radius: 8px;
-  background: #edf6fb;
-  font-size: 0.84rem;
+.pdf-reader {
+  margin-top: 12px;
+  overflow: hidden;
+  border: 1px solid #cbdde9;
+  border-radius: 12px;
+  background: #eaf1f6;
+  animation: card-arrive 180ms ease-out;
 }
-.preview p {
+.reader-heading {
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--accent-strong);
+  background: white;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.88rem;
+}
+.reader-viewport {
+  height: min(52vh, 500px);
+  overflow: auto;
+  scrollbar-gutter: stable;
+  padding: 0 14px 14px;
+}
+.reader-viewport:focus-visible {
+  outline-offset: -3px;
+}
+.reader-viewport figure {
+  margin: 0 auto;
+  max-width: 720px;
+}
+.reader-viewport figcaption {
+  padding: 12px 0 6px;
+  font-size: 0.8rem;
   color: var(--muted);
-  margin-top: 4px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  font-weight: 650;
+}
+.reader-viewport canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1 / 1.414;
+  background: white;
+  box-shadow: 0 2px 6px #14334e20;
 }
 .reference {
   margin-top: 17px;
