@@ -1,5 +1,6 @@
 import type { ButtonHTMLAttributes } from "react";
 const paths = {
+  chevron: "m6 9 6 6 6-6",
   settings: "M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-6 2v4",
   external: "M13 4h7v7m0-7-9 9m-2-7H4v14h14v-5",
   home: "m3 10 9-7 9 7M5 9v12h5v-7h4v7h5V9",

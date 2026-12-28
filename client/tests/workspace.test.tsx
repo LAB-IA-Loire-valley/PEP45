@@ -319,9 +319,7 @@ it("creates and selects a profile directly from an empty workspace", async () =>
     profile.name,
   );
   await user.type(screen.getByLabelText(/auteur du profil/i), profile.author);
-  await user.clear(screen.getByLabelText(/^police$/i));
-  await user.type(screen.getByLabelText(/^police$/i), profile.font);
-  await user.click(screen.getByRole("option", { name: profile.font }));
+  await user.click(screen.getByRole("radio", { name: profile.font }));
   const size = within(formatting).getByLabelText(/taille de police/i);
   await user.clear(size);
   await user.type(size, "22");

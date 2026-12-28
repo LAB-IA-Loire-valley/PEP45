@@ -24,13 +24,21 @@ it("filters fonts and selects a family with the keyboard", () => {
     );
   }
   render(<Picker />);
-  const input = screen.getByRole("combobox", { name: "Police" });
+  expect(
+    screen.getAllByRole("radio").map((radio) => radio.getAttribute("value")),
+  ).toEqual(["Verdana", "Luciole", "Arial"]);
+  expect(screen.queryByText("DejaVu Sans")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /autre police/i }));
+  const input = screen.getByRole("combobox", { name: /autres polices/i });
   fireEvent.change(input, { target: { value: "Dej" } });
   expect(screen.getByRole("option", { name: "DejaVu Sans" })).toBeTruthy();
   expect(screen.queryByRole("option", { name: "Arial" })).toBeNull();
   fireEvent.keyDown(input, { key: "ArrowDown" });
   fireEvent.keyDown(input, { key: "Enter" });
   expect(change).toHaveBeenLastCalledWith("DejaVu Sans");
+  expect(
+    screen.getByRole("button", { name: /autre police.*DejaVu Sans/i }),
+  ).toBeTruthy();
 });
 it("announces the actual processing stage and source page", () => {
   render(<ProcessingAnimation progress={{ stage: "vision", page: 4 }} />);

@@ -16,6 +16,8 @@ Mis à jour le 28 décembre 2026. Les repères et consignes (priorité 1) sont i
 
 **Aperçu du PDF** ouvre un lecteur défilant dans Adapter. L’API utilise PDFium pour servir les pages visibles et voisines, y compris les scans. L’aperçu envoie une copie temporaire du document au serveur local sans créer de tâche ni déclencher l’OCR. La fermeture, le remplacement du fichier ou l’envoi de l’adaptation suppriment la copie. Les aperçus abandonnés sont purgés au prochain accès à la fonction après 30 minutes. Le contrat d’aperçu textuel reste disponible.
 
+**Polices**. Verdana, Luciole et Arial précèdent le bouton « Autre police… » qui ouvre la recherche des autres familles.
+
 ## Objectif et périmètre
 
 PEP45 est un **progiciel métier d’aide à la transcription et à l’adaptation de documents** pour PLANET, aux PEP du Loiret. Il est accessible depuis un navigateur, avec les documents, la base et les modèles hébergés localement. Le transcripteur importe le brut, applique un profil, relit la première version, la corrige si nécessaire et valide le résultat avant de le remettre à l’élève.
