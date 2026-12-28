@@ -12,9 +12,12 @@ from src.domain.ocr import OcrPage, OcrParagraph
 logger = logging.getLogger(__name__)
 MAX_INSTRUCTIONS = 24
 MAX_LENGTH = 600
-TOKENS = re.compile(r"\d+(?:[,.]\d+)*|[^\W\d_]+(?:['-][^\W\d_]+)*|_+|\.{2,}|[^\s.]")
-LABELS = re.compile(r"\b[A-Z]{1,3}\b")
-PREFIXES = (("tu", "dois"), ("vous", "devez"), ("il", "faut"), ("veuillez",))
+INSTRUCTION_HEAD = re.compile(
+    r"^(?P<number>\d+[.):\-]?[ \u00a0]+)?"
+    r"(?:(?:tu dois|vous devez|il faut|veuillez)[ \u00a0]+)?"
+    r"(?P<verb>[^\W\d_]+)",
+    re.I,
+)
 ACTIONS = {
     form: forms.split()[0]
     for forms in (
@@ -61,24 +64,12 @@ INSTRUCTION_FORMAT = {
 }
 
 
-def _signature(text: str) -> list[str]:
-    value = unicodedata.normalize("NFC", text).casefold().replace("’", "'")
-    tokens = TOKENS.findall(value)
-    start = int(bool(tokens and tokens[0].isdigit()))
-    if start and len(tokens) > 1 and tokens[1] in (":", ")", "-"):
-        start += 1
-    for prefix in PREFIXES:
-        end = start + len(prefix)
-        if (
-            tuple(tokens[start:end]) == prefix
-            and end < len(tokens)
-            and tokens[end] in ACTIONS
-        ):
-            tokens[start:end] = []
-            break
-    if start < len(tokens) and tokens[start] in ACTIONS:
-        tokens[start] = ACTIONS[tokens[start]]
-    return tokens
+def _signature(text: str) -> str:
+    value = unicodedata.normalize("NFC", text)
+    head = INSTRUCTION_HEAD.match(value)
+    if head and (action := ACTIONS.get(head["verb"].casefold())):
+        return (head["number"] or "") + action + value[head.end() :]
+    return value
 
 
 def _is_equivalent(source: str, candidate: str) -> bool:
@@ -86,7 +77,6 @@ def _is_equivalent(source: str, candidate: str) -> bool:
         bool(candidate)
         and len(candidate) <= min(MAX_LENGTH, len(source) + 10)
         and all(char.isprintable() or char == "\n" for char in candidate)
-        and LABELS.findall(source) == LABELS.findall(candidate)
         and _signature(source) == _signature(candidate)
     )
 

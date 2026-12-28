@@ -73,6 +73,27 @@ def test_surya_rejects_empty_response_for_an_inked_page():
         )
 
 
+def test_surya_reads_labels_from_a_standalone_diagram():
+    result = parse_surya_page(
+        raster_bytes(),
+        {
+            "image_bbox": [0, 0, 200, 300],
+            "blocks": [
+                {
+                    "label": "Diagram",
+                    "bbox": [0, 0, 200, 300],
+                    "html": '<p>12 cm</p><p class="img-desc">Description proposée</p>',
+                }
+            ],
+        },
+        page_number=1,
+        width_points=140,
+        standalone_figure=True,
+    )
+    assert [word.text for row in result.lines for word in row] == ["12 cm"]
+    assert result.figures and not result.needs_layout_review
+
+
 def test_surya_keeps_word_boundaries_across_html_line_breaks():
     result = parse_surya_page(
         raster_bytes(),

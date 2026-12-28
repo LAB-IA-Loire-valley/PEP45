@@ -90,6 +90,12 @@ export function JobList({
                   {job.review_pages.join(", ")}.
                 </p>
               )}
+              {status === "succeeded" &&
+                job?.review_alerts?.map((message) => (
+                  <p className="field-hint" key={message}>
+                    {message}
+                  </p>
+                ))}
             </div>
             <div className="job-actions">
               <span

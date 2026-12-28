@@ -3,6 +3,7 @@
 import posixpath
 import re
 from collections.abc import Callable
+from dataclasses import dataclass
 from io import BytesIO
 from urllib.parse import unquote, urlsplit
 from zipfile import BadZipFile, ZipFile, is_zipfile
@@ -57,6 +58,19 @@ _PARAGRAPH = {
 _HEADINGS = {f"h{i}": f"Heading {i}" for i in range(1, 7)} | {"doctitle": "Heading 1"}
 
 
+@dataclass(frozen=True)
+class DtbookImage:
+    element: etree._Element
+    blob: bytes
+    width_points: float
+
+
+@dataclass(frozen=True)
+class _Assets:
+    load: Callable[[str], bytes]
+    images: list[DtbookImage] | None
+
+
 def _name(node):
     return etree.QName(node).localname
 
@@ -96,7 +110,7 @@ def _image(paragraph, node, asset):
             "Joignez le fichier XML et ses images dans une archive ZIP."
         )
     alt = node.get("alt", "")
-    data = asset(node.get("src", ""))
+    data = asset.load(node.get("src", ""))
     try:
         with Image.open(BytesIO(data)) as picture:
             if picture.width * picture.height > 32_000_000:
@@ -122,6 +136,11 @@ def _image(paragraph, node, asset):
         ) from error
     if alt:
         shape._inline.docPr.set("descr", alt)
+    if asset.images is not None:
+        embed = shape._inline.graphic.graphicData.pic.blipFill.blip.embed
+        asset.images.append(
+            DtbookImage(node, paragraph.part.related_parts[embed].blob, width.pt)
+        )
 
 
 def _inline(paragraph, node, asset, *, bold=False, italic=False):
@@ -180,7 +199,10 @@ def _table(document, node, asset):
     ]
     for child in node:
         if _name(child) == "caption":
-            _inline(document.add_paragraph(style="Caption"), child, asset)
+            caption = document.add_paragraph(style="Caption")
+            if rows:
+                caption.paragraph_format.keep_with_next = True
+            _inline(caption, child, asset)
     if not rows:
         return
     occupied = set()
@@ -267,7 +289,7 @@ def _block(document, node, asset):
         _inline(document.add_paragraph(), node, asset)
 
 
-def _convert(book, asset: Callable[[str], bytes] | None = None):
+def _convert(book, asset: _Assets | None = None):
     document = Document()
     _block(document, book, asset)
     if not (document.paragraphs or document.tables):
@@ -275,7 +297,7 @@ def _convert(book, asset: Callable[[str], bytes] | None = None):
     return document
 
 
-def read_dtbook(source: bytes):
+def read_dtbook(source: bytes, *, images: list[DtbookImage] | None = None):
     buffer = BytesIO(source)
     if not is_zipfile(buffer):
         return _convert(_parse(source))
@@ -294,16 +316,20 @@ def read_dtbook(source: bytes):
                 raise InvalidDocument(
                     "L’archive DTBook contient des noms de fichiers dupliqués."
                 )
+            xml_members = {
+                name: info
+                for name, info in members.items()
+                if name.lower().endswith(".xml")
+            }
             candidates = []
-            for name, info in members.items():
-                if not name.lower().endswith(".xml"):
-                    continue
+            for name, info in xml_members.items():
                 if info.file_size > _XML_LIMIT:
                     raise DocumentTooLarge("Le XML de l’archive DTBook dépasse 25 Mio.")
                 try:
                     candidates.append((name, _parse(archive.read(info))))
                 except InvalidDocument:
-                    continue
+                    if len(xml_members) == 1:
+                        raise
             if len(candidates) != 1:
                 raise InvalidDocument(
                     "Joignez une archive ZIP contenant un seul livre XML DTBook 2005-3."
@@ -328,13 +354,16 @@ def read_dtbook(source: bytes):
                     )
                 info = members.get(normalized)
                 if info is None:
+                    filename = "".join(
+                        c for c in posixpath.basename(normalized) if c.isprintable()
+                    )[:160]
                     raise InvalidDocument(
-                        "Une image référencée par le DTBook manque dans l’archive ZIP."
+                        f"L’image « {filename} » manque dans l’archive ZIP."
                     )
                 if info.file_size > _IMAGE_LIMIT:
                     raise DocumentTooLarge("Une image du DTBook dépasse 25 Mio.")
                 return archive.read(info)
 
-            return _convert(book, asset)
+            return _convert(book, _Assets(asset, images))
     except (BadZipFile, RuntimeError, NotImplementedError) as error:
         raise InvalidDocument("L’archive DTBook est illisible ou chiffrée.") from error

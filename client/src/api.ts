@@ -87,6 +87,7 @@ export interface AdaptationJob {
   pdf_available?: boolean;
   final_pdf_available?: boolean;
   review_pages?: number[];
+  review_alerts?: string[];
   review_available?: boolean;
   validated?: boolean;
 }

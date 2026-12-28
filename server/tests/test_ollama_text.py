@@ -48,3 +48,25 @@ def test_text_model_cannot_rewrite_an_unidentified_block():
         )(page)
         == page
     )
+
+
+@pytest.mark.parametrize(
+    ("source", "changed"),
+    [
+        ("Tu dois écrire 12 mWh.", "Écris 12 MWh."),
+        ("Tu dois écrire .5 cm.", "Écris 5 cm."),
+        ("Tu dois écrire À.", "Écris à."),
+        ("Tu dois écrire 12 cm.", "Écris\n12 cm."),
+    ],
+)
+def test_text_model_preserves_case_punctuation_and_line_breaks(source, changed):
+    page = OcrPage(
+        1, (), paragraphs=(OcrParagraph((OcrWord(source, False),), "instruction"),)
+    )
+    adapter = OllamaInstructionAdapter(
+        "qwen-local",
+        lambda _: json.dumps({"consignes": [{"bloc": 1, "texte": changed}]}),
+    )
+    result = adapter(page)
+    assert result.needs_layout_review
+    assert result.paragraphs == page.paragraphs

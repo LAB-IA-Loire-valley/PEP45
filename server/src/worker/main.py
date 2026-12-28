@@ -9,7 +9,8 @@ from time import monotonic, sleep, time
 from sqlalchemy.exc import OperationalError
 
 from src.adapters.database import build_engine
-from src.adapters.dtbook import read_dtbook
+from src.adapters.dtbook import DtbookImage, read_dtbook
+from src.adapters.dtbook_adaptation import FigureReviewer, adapt_dtbook
 from src.adapters.job_files import JobFiles
 from src.adapters.jobs import JobQueue
 from src.adapters.ocr import open_pdf_ocr
@@ -65,6 +66,8 @@ def process_next_job(
     review_pdf_layout: PageReview | None = None,
     read_surya: RasterReader | None = None,
     adapt_pdf_text: Callable[[OcrPage], OcrPage] | None = None,
+    review_dtbook_figure: FigureReviewer | None = None,
+    read_dtbook_image: RasterReader | None = None,
 ) -> bool:
     started_at = time() if now is None else now
     started_elapsed = monotonic()
@@ -93,6 +96,7 @@ def process_next_job(
     review = Review(files.result_path(claim.id, claim.claim_id))
     processed = []
     review_pages: list[int] = []
+    review_alerts: tuple[str, ...] = ()
     format_alerts: dict[str, list[str]] = {}
     simplify = claim.profile.simplify_instructions
     detect_emphasis = claim.profile.replaces_source_emphasis
@@ -171,9 +175,18 @@ def process_next_job(
                         on_review=report_review,
                     )
             elif claim.source_format is SourceFormat.XML:
-                output = formatter.format_document(
-                    read_dtbook(source.read_bytes()), claim.profile
+                images: list[DtbookImage] = []
+                document = read_dtbook(source.read_bytes(), images=images)
+                review_alerts = adapt_dtbook(
+                    document,
+                    images=images,
+                    simplify=simplify,
+                    read_surya=read_dtbook_image or read_surya,
+                    review_figure=review_dtbook_figure,
+                    adapt_text=adapt_pdf_text,
+                    progress=progress,
                 )
+                output = formatter.format_document(document, claim.profile)
             else:
                 output = formatter.format(source.read_bytes(), claim.profile)
             progress("composition")
@@ -219,6 +232,8 @@ def process_next_job(
                     if any(exercise_alerts.values())
                     else sorted(table_alerts)
                 )
+            if review_alerts:
+                files.write_review_alerts(claim.id, claim.claim_id, review_alerts)
         except (InvalidDocument, DocumentTooLarge, OcrError) as error:
             queue.finish(claim, error=str(error))
         except Exception as error:
@@ -252,6 +267,9 @@ def main() -> None:
             image_edge=image_edge,
         )
     review_pdf_layout = review_pdf_page.classify_layout if review_pdf_page else None
+    review_dtbook_figure = (
+        review_pdf_page.review_dtbook_figure if review_pdf_page else None
+    )
     surya_python = os.getenv("PEP45_SURYA_PYTHON", "").strip()
     read_surya = SuryaPageReader(surya_python) if surya_python else None
     try:
@@ -264,6 +282,8 @@ def main() -> None:
                     review_pdf_layout=review_pdf_layout,
                     read_surya=read_surya,
                     adapt_pdf_text=adapt_pdf_text,
+                    review_dtbook_figure=review_dtbook_figure,
+                    read_dtbook_image=read_surya.read_figure if read_surya else None,
                 ):
                     continue
             except OperationalError:
