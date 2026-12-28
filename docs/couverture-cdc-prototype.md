@@ -1,63 +1,61 @@
-# Couverture fonctionnelle du CDC
+# Inventaire des travaux restant pour valider le prototype PEP45
 
-État du 15 décembre 2026, sur la branche locale `feature/outillage-profils` et la recette RTX. Cette analyse inclut les travaux en attente de validation Git. Elle repose sur le [CDC PLANET](CDC/2026%2006%20PLANET%20-%20CDC%20IA%20TA.pdf), particulièrement ses pages 2 à 4, les paramètres du domaine et les chemins de traitement actuels. Aucun pourcentage global de conformité n’est attribué.
+Audit du 22 décembre 2026 à partir du CDC PLANET, des deux classeurs d’annexes locaux, du code et des comptes rendus de recette. Les priorités 1 à 4 sont intégrées à `dev`. Le lot DTBook est en recette sur `feature/recette-xml`, avec un essai synthétique de bout en bout. Le CDC ne fixe aucun sous-ensemble fonctionnel propre au prototype. PLANET doit valider les limites retenues. [CDC, pages 2 à 4](CDC/2026%2006%20PLANET%20-%20CDC%20IA%20TA.pdf) · [Contexte du projet](context.md)
 
-Le CDC ne définit pas de sous-liste fonctionnelle réduite propre au prototype. Une limitation du prototype à certaines règles doit donc être convenue avec PLANET. Un réglage visible, un test technique réussi ou un bon résultat sur un manuel ne constituent pas une validation de toutes les adaptations du corpus.
+## 1. Écarts fonctionnels confirmés
 
-## Critères d’adaptation de la page 2
-
-| Exigence | Couverture actuelle | Reste à traiter |
+| Écart | Travail restant | Critère de recette |
 | --- | --- | --- |
-| Portrait ou paysage | Partielle | Le PDF reconstruit produit de l’A4 portrait. Le DOCX conserve sa géométrie source. Pas de choix d’orientation dans le profil. |
-| A4 paysage, deux colonnes double A5 | Absente | Paramètre et composition correspondante. |
-| A3 au besoin | Absente | Paramètre et règle de bascule pour les grands éléments. |
-| Verdana, Luciole, Arial | Implémentée avec dépendance d’installation | Les familles sont acceptées et le catalogue local est disponible. Elles sont absentes du serveur RTX de recette et y sont substituées. |
-| Conserver le script | Partielle | Conservation de polices reconnues dans le DOCX. La préservation pédagogique depuis un PDF n’est pas garantie. |
-| Taille de 14 à 36 points | Implémentée | Vérifier le rendu avec les polices cibles. |
-| Nuances de gris | Implémentée pour le texte | La conversion des illustrations ne fait pas partie de cette option. |
-| Interligne 1, 1,5, 2 | Implémentée | Contrôles sur des documents réels. |
-| Interlettrage 0 à 5 | Implémentée | Contrôles sur des documents réels. |
-| Capitales | Implémentée | Contrôler les supports où la forme des lettres est un objet d’apprentissage. |
-| Gras | Implémentée | Distinguer le gras global des repères pédagogiques source. |
-| Arcs sous les syllabes | Absente | Segmentation et rendu adaptés. |
-| Lettres muettes avec choix de couleur | Absente | Identification en contexte et paramétrage. |
-| Phonèmes, couleurs ou styles Word | Absente | Identification en contexte et paramétrage. |
-| Lignes colorisées, toutes, une sur deux ou trois | Absente | Motifs appliqués aux lignes réellement rendues. |
-| Surlignage des lignes avec choix des couleurs | Absente | Paramétrage et rendu par ligne visible. |
-| Colorisation des mots | Absente comme règle de profil | Une couleur issue de l’extraction peut être conservée, sans traitement configurable de colorisation des mots. |
-| Colorisation des syllabes | Absente | Segmentation, palette et rendu. |
-| Double pagination | Partielle | Présente sur les PDF structurés en exercices ou avec page imprimée repérée. Couverture à étendre aux autres parcours. |
-| Ajuster l’image d’origine | Partielle | Extraction, recadrage et insertion. Choix de contraste, dimensions et fidélité pédagogique à compléter. |
-| Garder l’exercice entier sur une page | Partielle | Groupes, règles Word et détection de certaines coupures. Pas de garantie pour les grands ensembles et toutes leurs figures. |
-| Styles Word des titres, énoncés, exercices | Partielle | Styles de titres et rubriques. Styles pédagogiques dédiés et exhaustifs à compléter. |
-| Remplacer les repères source gras ou soulignés | Partielle | Encadrement de certains mots en gras dans un DOCX. Le soulignement source et tous les remplacements demandés ne sont pas couverts. |
-| Changer la consigne avec le repère | Partielle | Mise à jour de formulations reconnues pour l’encadrement DOCX. Pas de couverture générale des repères et supports. La reformulation par Qwen est un parcours distinct. |
-| Choisir Word ou PDF en sortie | Partielle | DOCX téléchargeable. PDF généré pour l’aperçu, sans parcours utilisateur d’export PDF final. |
-| Maximum de 2 à 6 exercices par page | Absente | Paramètre et moteur de composition. |
-| Repenser les tableaux et épaissir leurs contours | Partielle | Tableaux conservés ou reconstruits. Pas de paramètres complets de recomposition et d’épaisseur de bordure. |
-| Note de transcripteur | Absente comme fonction demandée | Note personnalisée, réglage et insertion. Les alertes techniques et commentaires automatiques ne remplissent pas cette fonction. |
+| **Arcs et repérage des lignes dans le Word livré** | Les arcs, les couleurs de ligne et les surlignages de ligne sont ajoutés au PDF paginé. Le DOCX contient du texte éditable, des styles de caractères et des signets d’arcs. Les annexes associent une sortie Word à des arcs ou à des repères de lignes. Faire choisir à PLANET entre une sortie Word portant ces repères et une livraison conjointe du Word éditable et du PDF de lecture. Dans le premier cas, implémenter le rendu Word et vérifier le comportement après repagination ou retouche. | Ouvrir le fichier livré et vérifier les arcs sous les syllabes, la cadence des lignes et les couleurs prévues après un retour à la ligne ou un changement de colonne. |
+| **Illustrations en contraste de gris et ajustement des figures** | Un profil d’annexe demande une « Image en contraste de gris ». Le réglage actuel agit sur le texte. Ajouter le traitement des illustrations selon le profil et vérifier le recadrage, la taille et la proximité de leur légende ou consigne. Préserver les graduations et l’échelle des figures de mesure. Signaler les supports trop petits ou les informations que le passage en gris rend indiscernables. | Les libellés, pièces, billets, graduations et choix restent distincts en double A5 ou à l’impression à 100 %. Si une couleur est indispensable pour répondre, la distinction est préservée ou le transcripteur est alerté. |
+| **Contour de tableau à « 4,5 »** | Une annexe demande cette épaisseur. Le serveur et le sélecteur s’arrêtent à 2 pt. Confirmer l’unité auprès de PLANET, puis élargir le réglage de profil et son rendu à la valeur attendue. | La valeur est sélectionnable, réutilisable dans le profil et visible sur le contour extérieur du tableau dans le DOCX et dans le PDF. |
 
-## Parcours et phase de prototypage
+Sources techniques et modes de recette. [Arcs et repères des lignes](recette-aides-lecture.md) · [Traitement du gris](../server/src/adapters/word/word_colors.py) · [Plage du contour du tableau](../server/src/domain/profiles.py) · [Éditeur et retouches Word](editeur-comparaison.md)
 
-| Demande du CDC | Couverture actuelle |
+## 2. Couverture à compléter sur les documents complexes
+
+Les mécanismes ci-dessous existent. Les prochains correctifs doivent être déclenchés par des écarts reproductibles sur le corpus. Les limites qui restent acceptables doivent être explicites dans la recette.
+
+| Domaine | Travail restant | Critère de recette |
+| --- | --- | --- |
+| **Tableaux complexes** · #25 | Étendre l’extraction et la recomposition aux scans dégradés, aux cellules fusionnées, aux en-têtes sur plusieurs lignes et aux grilles illustrées. L’atelier conserve certaines grilles illustrées en image avec une alerte. Déterminer avec PLANET les cas qui exigent des cellules éditables et ceux qui peuvent rester en image lisible. | Aucune valeur ni unité perdue ou déplacée. Les associations aux en-têtes et libellés survivent au fractionnement. Les mots restent entiers au corps du profil ou l’atelier signale le besoin d’un format plus grand. |
+| **Exercices et zones de réponse** · #26, #31 | Compléter les cas de cases à cocher, de pointillés, de traits, de zones de dessin, de quadrillages, d’éléments à relier ou à remettre en ordre. Corriger les associations ambiguës ou les visuels tronqués sur les pages complexes. Une conservation en image convient si l’élève peut réaliser l’exercice au format adapté. | Comparer le nombre, l’ordre, la position et la taille des zones de travail au brut. Les consignes, choix et supports restent associés. Aucune réponse n’est révélée. |
+| **Double pagination, styles et plafond** · #28 | Étendre les contrôles sur scans, folios peu lisibles ou répétés, exercices non numérotés et supports mixtes. Vérifier que les styles Word des titres, énoncés et exercices sont utilisables sur chaque type de source du corpus. Pour DOCX et DTBook, confirmer les repères source attendus, notamment quand le document comporte des changements de page explicites. | Retrouver la page du manuel et les feuilles adaptées correspondantes après repagination. Compter les exercices réellement présents, avec un plafond de 2 à 6 par feuille, et modifier un style Word pour vérifier qu’il agit sur le bon contenu. |
+| **Exercice qui dépasse la page** · #28 | La règle validée côté projet maintient les exercices reconnus lorsqu’ils tiennent. Quand ils débordent, elle garde l’énoncé avec la première question et son support, puis coupe entre deux questions. Vérifier ce comportement sur plusieurs scans et doubles A5. Faire acter l’exception avec PLANET. L’A3 est déjà sélectionnable manuellement. | Aucun titre ou énoncé isolé. Chaque sous-question conserve son support et sa zone de réponse. Une question indivisible trop grande déclenche une alerte au corps demandé. |
+| **Repères pédagogiques et consignes** · #24, #27 | Étendre les cas de reconstruction où la consigne vise un support sur plusieurs blocs, un gras ou soulignement mal reconnu sur un scan ou des couleurs qui deviennent difficiles à distinguer. Les remplacements et leur mise à jour textuelle fonctionnent déjà sur les cas reconnus. | Seuls les éléments visés changent de repère. La consigne désigne le bon ensemble. En cas d’ambiguïté, le texte est conservé et le passage signalé. |
+| **Script, couleurs source et phonèmes** · #19, #22, #23 | Compléter la conservation du script et des encres sur les scans à plusieurs couleurs et vérifier les polices script absentes ou propres aux manuels. Étendre les prononciations en contexte et vérifier les mots composés, les lettres muettes et les digrammes sur un jeu annoté. Vérifier les combinaisons réelles du profil avec le gris, la cadence syllabique et l’interligne. Le moteur réserve actuellement un interligne d’au moins 1,25 aux paragraphes avec arcs. | Comparer le script, les couleurs et les repères au brut et à l’adaptation humaine. Arial, Verdana et Luciole restent incorporées sur les deux équipements. Une substitution, une lecture douteuse ou un compromis d’interligne sont visibles ou acceptés dans la recette. |
+| **DTBook réel et autres XML** · #15 | Tester le lot actuel sur au moins un vrai DTBook PLANET avec son profil et ses ressources. Si ce corpus contient du MathML nécessaire, implémenter la conversion des formes rencontrées dans des équations éditables et contrôler le rendu. Examiner les XML d’éditeur uniquement à partir d’un exemplaire et de son schéma. | Une source réelle autorisée donne un Word et un PDF fidèles. Les figures, légendes, tableaux et repères restent associés. Les formules prises en charge gardent leurs signes et leur sens. Les formes hors couverture sont signalées. |
+
+Recettes de référence. [Tableaux, figures et exercices](recette-exercices.md) · [Formats, pagination et styles](recette-mise-en-page.md) · [Repères et consignes](recette-encadrement-pedagogique.md) · [Aides à la lecture](recette-aides-lecture.md) · [DTBook](recette-export-final-dtbook.md)
+
+## 3. Fonctions en place à inclure dans la recette finale
+
+- Import PDF natif, scanné ou hybride et DOCX, avec association facultative de l’ISBN/EAN. La sélection des pages est disponible pour le PDF. Ajouter le DTBook du lot en recette à la même vérification de bout en bout.
+- Saisie manuelle des critères, profils enregistrés et réutilisables, réglages ponctuels et conservation des réglages effectifs dans chaque adaptation.
+- A4 portrait et paysage, double A5 et A3 à la demande. Corps de 14 à 36 pt, capitales, gras, interlignes de 1, 1,5 et 2, interlettrage de 0 à 5. Contrôler les polices dans les fichiers obtenus sur les équipements de recette.
+- Colorisation des mots ou des syllabes avec palette et cadence, couleur des lettres muettes, couleur ou style Word par phonème, et couleur ou surlignage des lignes du PDF. Vérifier notamment le cas d’annexe « un mot sur deux » pour les syllabes et les priorités quand plusieurs aides sont activées.
+- Note du transcripteur, comparaison et correction du texte pour une source PDF, Word éditable et validation du PDF final. Les sources Word et DTBook utilisent la validation globale depuis **Suivi**. Vérifier aussi la conservation du dernier PDF validé pendant la relecture d’une nouvelle révision.
+
+Les images et tableaux se retouchent dans le Word téléchargé. Vérifier avec PLANET que le réimport du DOCX corrigé permet de livrer le bon résultat final. Si PLANET demande de conserver ces retouches et l’original dans la même adaptation, cadrer la réintégration du Word corrigé dans l’atelier.
+
+[Profils et parcours](context.md#fonctionnalités-disponibles) · [Exports et note](recette-export-final-dtbook.md)
+
+## 4. Validation du prototype et prérequis d’exploitation
+
+| Livrable ou preuve | Travail restant |
 | --- | --- |
-| Import PDF et DOCX | Disponible. Extraction native, OCR local et analyse visuelle selon le document. |
-| Import XML | Absent. Schémas acceptés et règles d’interprétation à définir. |
-| Référence ISBN/EAN | Disponible, saisie et validation. Pas de récupération automatique d’un ouvrage depuis son identifiant. |
-| Critères saisis manuellement et profils réutilisables | Disponible pour les paramètres implémentés. CRUD, réglages ponctuels et recherche. Le profil ne représente pas encore tous les critères de la page 2. |
-| Première version relue, ajustée et validée | Parcours disponible. Comparaison, corrections textuelles et validation par page. Les retouches graphiques et de tableaux se font dans Word. |
-| Comparaison aux adaptations humaines annexées | Recettes réalisées sur plusieurs cas. Recette exhaustive du corpus et mesure du temps de retouche encore nécessaires. |
-| Quatre retours terrain | Leur réalisation et leur acceptation ne sont pas établies par les tests du logiciel. À organiser et documenter avec PLANET. |
-| Comparaison serveur et PC dédiés | Essais RTX réalisés. Comparaison homogène des deux configurations à finaliser. |
-| Préconisations matérielles détaillées | À consolider à partir de cette comparaison. |
-| Traitements locaux sous contrôle PLANET | Architecture et recette locales. Installation pérenne chez PLANET et validation de l’exploitation encore à mener. |
+| **Recette des dix cas du CDC** | Tenir une fiche par cas avec source, profil, critères demandés, Word et PDF produits, résultat et temps de retouche. Comparer aux adaptations humaines lorsqu’elles existent. Utiliser des pages encore inédites, ainsi que des scans et des réglages exigeants. Une recette de formats a déjà couvert les dix sources avec un profil commun. La validation métier doit utiliser les profils de chacun. |
+| **Quatre retours terrain** | Organiser et documenter les quatre retours demandés par le CDC, relever les écarts avec les transcripteurs, corriger les blocages et rejouer les cas touchés. Vérifier notamment qu’un élève peut réaliser l’exercice au corps prévu et que le transcripteur gagne du temps. |
+| **Comparaison PC dédié et serveur dédié** | Préparer les deux environnements reproductibles avec les mêmes versions des modèles, profils et jeux d’essai. Mesurer qualité, temps total jusqu’au Word et au PDF, temps de retouche, mémoire et débit. Les essais RTX existants donnent une référence. Tester également un vrai manuel long et une charge représentative du partage prévu, avec une capacité à fixer sur mesure. |
+| **Exécution locale, protection des dossiers et stabilité** | Fournir une installation reproductible pour la recette, avec les services, modèles, polices et moteurs de rendu locaux. Définir avec PLANET le périmètre d’accès et de stockage avant d’utiliser un corpus réel en atelier partagé. Tester l’isolation des dossiers, la récupération après interruption et l’indisponibilité des modèles. La file relance une tâche interrompue. La reprise au milieu d’un manuel et l’équité entre demandes restent à évaluer, puis à développer si l’essai les rend nécessaires. |
+| **Préconisations et bilan** | Remettre les résultats de comparaison, les limites acceptées et les recommandations pour le PC et le serveur, avec marque, calcul, mémoire et stockage. Le déploiement pérenne fait l’objet du second devis. |
 
-## Fonctions supplémentaires et décisions de session
+Pour la recette de référence, utiliser Surya 2.5, Qwen Vision et Qwen Texte selon les besoins du document. Consigner leurs appels et désactiver le secours Tesseract. Les termes précis de réussite et le périmètre d’acceptation sont à fixer avec PLANET. [Exigences du CDC](CDC/2026%2006%20PLANET%20-%20CDC%20IA%20TA.pdf) · [Essais A6000](etude-qualite-a6000.md) · [File des adaptations](file-adaptations.md)
 
-Les widgets, animations, raccourcis, recherches au défilement et l’historique facilitent l’usage. Leur présence ne remplace pas les règles d’adaptation manquantes. Le braille, l’audio et la gestion des droits ont été écartés du périmètre actuel en session. Le braille et l’audio ne figurent pas dans la liste des critères de la page 2 du CDC étudié. PowerPoint est une demande de session supplémentaire, sans exigence PPTX nommée dans ce document.
+## Décisions de périmètre et ordre proposé
 
-L’absence de plafond de huit pages et le test synthétique de 400 pages ne démontrent pas le débit, la stabilité et la qualité sur 400 pages réelles avec Qwen et plusieurs utilisateurs.
+1. Acter le livrable Word avec arcs et repères, la règle de coupure des exercices et l’unité du contour à « 4,5 ». Corriger en parallèle le contraste de gris des illustrations.
+2. Recetter les dix profils et un vrai DTBook. Prioriser les pertes ou erreurs qui empêchent l’élève de faire l’exercice, puis les écarts qui imposent le plus de retouches.
+3. Enchaîner les retours terrain et la comparaison des équipements, puis arrêter le périmètre validé et les préconisations.
 
-## Suite recommandée
-
-Compléter d’abord la configuration de page et la pagination, le nombre maximal d’exercices, les styles pédagogiques, la note et l’export PDF. Traiter ensuite les règles DYS par familles avec une recette de référence. Étendre les mises en évidence et les tableaux, puis l’import XML selon les formats réellement utilisés. Le responsable tranche l’ordre et le périmètre retenu pour la restitution du prototype.
+Les formats de sortie nommés dans le CDC sont Word et PDF. PowerPoint relève d’une demande séparée. Le braille, l’audio et la gestion complète des comptes et droits restent hors du périmètre validé du prototype. Le contrôle par PLANET de l’accès aux documents reste une exigence distincte.
