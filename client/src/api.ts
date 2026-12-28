@@ -66,6 +66,7 @@ export interface FontFamily {
   family: string;
   installed: boolean;
 }
+export type Format = "docx" | "pdf" | "xml" | "pptx";
 export interface JobProgress {
   stage: string;
   page: number | null;
@@ -190,11 +191,11 @@ export function previewPdf(
 
 export function getResultUrl(
   id: string,
-  format: "docx" | "pdf" | "final-pdf" = "docx",
+  format: "docx" | "pdf" | "final-pdf" | "pptx" | "xml" = "docx",
 ): string {
   const url = `/api/adaptations/jobs/${encodeURIComponent(id)}/result`;
   if (format === "final-pdf") return `${url}?format=pdf&final=true`;
-  return format === "pdf" ? `${url}?format=pdf` : url;
+  return format === "docx" ? url : `${url}?format=${format}`;
 }
 
 export function validatePdf(id: string) {

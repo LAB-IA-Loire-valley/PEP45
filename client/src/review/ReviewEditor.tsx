@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Icon, IconButton } from "../components/Icon";
+import { DownloadMenu } from "../components/DownloadMenu";
 import { ProfileEditor } from "../profiles/ProfileEditor";
 import { ReviewPages } from "./ReviewPages";
 import {
@@ -8,7 +9,6 @@ import {
   getReview,
   saveReview,
   reviewPath,
-  getResultUrl,
   type AdaptationJob,
   type AdaptationSettings,
   type ReviewPage,
@@ -285,25 +285,16 @@ export function ReviewEditor({
                 ? "Adaptation validée"
                 : "Word enregistré"}
         </span>
-        {(page?.final_pdf_available ?? job.final_pdf_available) && (
-          <a
-            className="primary-button"
-            href={getResultUrl(job.id, "final-pdf")}
-          >
-            <Icon name="download" size={18} />
-            <span>Télécharger le PDF final</span>
-          </a>
-        )}
-        {job.pdf_available && (
-          <a className="secondary-button" href={getResultUrl(job.id, "pdf")}>
-            <Icon name="download" size={18} />
-            <span>Télécharger le PDF</span>
-          </a>
-        )}
-        <a className="primary-button" href={getResultUrl(job.id)}>
-          <Icon name="download" size={18} />
-          <span>Télécharger le Word</span>
-        </a>
+        <DownloadMenu
+          job={{
+            ...job,
+            validated: page
+              ? page.pages.length === page.validated.length
+              : job.validated,
+            final_pdf_available:
+              page?.final_pdf_available ?? job.final_pdf_available,
+          }}
+        />
       </header>
       <div className="editor-toolbar">
         <nav className="editor-views" aria-label="Vues de l’adaptation">

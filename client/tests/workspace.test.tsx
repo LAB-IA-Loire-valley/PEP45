@@ -164,6 +164,7 @@ it("prepares a PDF and offers the Word download after successful processing", as
   vi.mocked(api.fetchJob).mockResolvedValue({
     ...queued,
     status: "succeeded",
+    pdf_available: true,
     result_url: "/adaptations/jobs/job-1/result",
   });
   const user = userEvent.setup();
@@ -190,10 +191,27 @@ it("prepares a PDF and offers the Word download after successful processing", as
   });
   await user.click(screen.getByRole("link", { name: /^suivi$/i }));
   expect(
-    (
-      await screen.findByRole("link", { name: /télécharger le word/i })
-    ).getAttribute("href"),
-  ).toBe("/api/adaptations/jobs/job-1/result");
+    screen.getByRole("heading", { name: "Suivi des adaptations" }),
+  ).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Voir le suivi" })).toBeNull();
+  const download = await screen.findByRole("button", { name: "Télécharger" });
+  expect(screen.queryByRole("link", { name: "Word" })).toBeNull();
+  await user.click(download);
+  const menu = screen.getByRole("group", { name: "Formats de téléchargement" });
+  const base = "/api/adaptations/jobs/job-1/result";
+  for (const [label, suffix] of [
+    ["Word", ""],
+    ["PDF", "?format=pdf"],
+    ["XML", "?format=xml"],
+    ["PowerPoint", "?format=pptx"],
+  ]) {
+    const link = within(menu).getByRole("link", { name: label });
+    expect(link.getAttribute("href")).toBe(base + suffix);
+    expect(link.querySelector("svg")).toBeTruthy();
+  }
+  await user.keyboard("{Escape}");
+  expect(download.getAttribute("aria-expanded")).toBe("false");
+  expect(document.activeElement).toBe(download);
 });
 
 it("recovers a job after reload and lets the user retry a failed status refresh", async () => {

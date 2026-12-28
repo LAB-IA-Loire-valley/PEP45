@@ -2,13 +2,14 @@ import { useState } from "react";
 import { Icon } from "../components/Icon";
 import { ProcessingAnimation } from "./ProcessingAnimation";
 import { ReviewPanel } from "../review/ReviewPanel";
-import { getResultUrl, validatePdf, type AdaptationJob } from "../api";
+import { validatePdf, type AdaptationJob } from "../api";
+import { DownloadMenu } from "../components/DownloadMenu";
 import { messageFrom, type TrackedJob } from "./useJobTracking";
 
 const statusLabels = {
   queued: "En attente",
   running: "En cours",
-  succeeded: "Word disponible",
+  succeeded: "Adaptation prête",
   failed: "Adaptation impossible",
 };
 
@@ -117,12 +118,6 @@ export function JobList({
               {status === "succeeded" && job?.result_url && (
                 <FinalPdfAction job={job} onUpdate={() => onRetry(id)} />
               )}
-              {status === "succeeded" && job?.pdf_available && (
-                <a className="secondary-button" href={getResultUrl(id, "pdf")}>
-                  <Icon name="download" size={18} />
-                  <span>Télécharger le PDF</span>
-                </a>
-              )}
               {error ? (
                 <button
                   type="button"
@@ -132,10 +127,7 @@ export function JobList({
                   Réessayer le suivi
                 </button>
               ) : status === "succeeded" && job?.result_url ? (
-                <a className="primary-button" href={getResultUrl(id)}>
-                  <Icon name="download" size={18} />
-                  <span>Télécharger le Word</span>
-                </a>
+                <DownloadMenu job={job} />
               ) : null}
             </div>
           </li>
@@ -155,14 +147,7 @@ function FinalPdfAction({
   const [ready, setReady] = useState(false);
   const [validating, setValidating] = useState(false);
   const [error, setError] = useState("");
-  if (ready || job.final_pdf_available) {
-    return (
-      <a className="primary-button" href={getResultUrl(job.id, "final-pdf")}>
-        <Icon name="download" size={18} />
-        <span>Télécharger le PDF final</span>
-      </a>
-    );
-  }
+  if (ready || job.final_pdf_available) return null;
   if (job.review_available && !job.validated) return null;
   async function approve() {
     setValidating(true);

@@ -20,6 +20,8 @@ Mis à jour le 28 décembre 2026. Les repères et consignes (priorité 1) sont i
 
 **Profil actif**. Dans Adapter, le cadre présente les réglages actifs et quatre actions illustrées.
 
+**Télécharger**. Le menu regroupe Word, PDF, XML et PowerPoint dans Suivi et l’éditeur. Il distingue le dernier PDF validé de la version en cours.
+
 ## Objectif et périmètre
 
 PEP45 est un **progiciel métier d’aide à la transcription et à l’adaptation de documents** pour PLANET, aux PEP du Loiret. Il est accessible depuis un navigateur, avec les documents, la base et les modèles hébergés localement. Le transcripteur importe le brut, applique un profil, relit la première version, la corrige si nécessaire et valide le résultat avant de le remettre à l’élève.

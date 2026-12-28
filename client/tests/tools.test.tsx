@@ -3,8 +3,82 @@ import { useState } from "react";
 import { cleanup, render, screen, fireEvent } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { FontPicker } from "../src/profiles/FontPicker";
+import { DownloadMenu } from "../src/components/DownloadMenu";
 import { ProcessingAnimation } from "../src/jobs/ProcessingAnimation";
 afterEach(cleanup);
+it("uses the supplied download name for a DTBook archive", async () => {
+  const click = vi
+    .spyOn(HTMLAnchorElement.prototype, "click")
+    .mockImplementation(() => {});
+  const create = vi.fn(() => "blob:test");
+  vi.stubGlobal("URL", { createObjectURL: create, revokeObjectURL: vi.fn() });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      async () =>
+        new Response("archive", {
+          headers: {
+            "Content-Disposition":
+              "attachment; filename*=utf-8''Le%C3%A7on%201.zip",
+            "Content-Type": "application/zip",
+          },
+        }),
+    ),
+  );
+  try {
+    render(
+      <DownloadMenu
+        job={{
+          id: "job",
+          status: "succeeded",
+          source_format: "pdf",
+          selected_pages: null,
+          result_url: "/result",
+          error: null,
+          attempts: 1,
+          isbn_ean: null,
+        }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Télécharger" }));
+    fireEvent.click(screen.getByRole("link", { name: "XML" }));
+    await screen.findByRole("button", { name: "Télécharger" });
+    const anchor = click.mock.instances[0];
+    expect(anchor).toBeInstanceOf(HTMLAnchorElement);
+    expect((anchor as HTMLAnchorElement).download).toBe("Leçon 1.zip");
+  } finally {
+    click.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
+it("keeps the approved PDF and the draft available within the same format", () => {
+  render(
+    <DownloadMenu
+      job={{
+        id: "job",
+        status: "succeeded",
+        source_format: "pdf",
+        selected_pages: null,
+        result_url: "/result",
+        error: null,
+        attempts: 1,
+        isbn_ean: null,
+        validated: false,
+        pdf_available: true,
+        final_pdf_available: true,
+      }}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Télécharger" }));
+  expect(
+    screen.getByRole("link", { name: /PDF.*Validé/ }).getAttribute("href"),
+  ).toContain("final=true");
+  expect(
+    screen
+      .getByRole("link", { name: /version en cours/i })
+      .getAttribute("href"),
+  ).toMatch(/format=pdf$/);
+});
 it("filters fonts and selects a family with the keyboard", () => {
   const change = vi.fn();
   function Picker() {
