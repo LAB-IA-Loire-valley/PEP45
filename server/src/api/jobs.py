@@ -1,12 +1,15 @@
 from pathlib import PurePath
 from time import time
 from typing import Annotated, Literal
+from urllib.parse import quote
 from uuid import UUID, uuid4
 
+from docx import Document
 from fastapi import APIRouter, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, ValidationError
 
+from src.adapters.dtbook.dtbook_export import export_dtbook
 from src.adapters.pdf.pdf_text import preview_pdf_page
 from src.adapters.review.document import Review, image_of, render_document
 from src.adapters.storage.jobs import JobQueue
@@ -208,6 +211,8 @@ def get_adaptation_job(job_id: UUID, request: Request) -> JobView:
             "content": {
                 DOCX_MEDIA_TYPE: {"schema": {"type": "string", "format": "binary"}},
                 "application/pdf": {"schema": {"type": "string", "format": "binary"}},
+                "application/xml": {"schema": {"type": "string", "format": "binary"}},
+                "application/zip": {"schema": {"type": "string", "format": "binary"}},
             }
         }
     },
@@ -215,9 +220,9 @@ def get_adaptation_job(job_id: UUID, request: Request) -> JobView:
 def download_adaptation_result(
     job_id: UUID,
     request: Request,
-    format: Literal["docx", "pdf"] = "docx",
+    format: Literal["docx", "pdf", "xml"] = "docx",
     final: bool = False,
-) -> FileResponse:
+) -> Response:
     job = _require_job(request.app.state.jobs, job_id)
     if job.status is not JobStatus.SUCCEEDED or job.claim_id is None:
         raise HTTPException(409, "Le résultat n’est pas disponible.")
@@ -241,6 +246,22 @@ def download_adaptation_result(
         )
     if not path.is_file():
         raise HTTPException(503, "Le fichier résultat est indisponible.")
+    if format == "xml":
+        headers = {"Cache-Control": "no-store"}
+        try:
+            document = Document(path)
+            extension, content = export_dtbook(document)
+            media = f"application/{extension}"
+        except (InvalidDocument, DocumentTooLarge) as error:
+            raise HTTPException(422, str(error)) from error
+        filename = job.download_name(extension)
+        encoded = quote(filename)
+        headers["Content-Disposition"] = (
+            f'attachment; filename="{filename}"'
+            if filename == encoded
+            else f"attachment; filename*=utf-8''{encoded}"
+        )
+        return Response(content, media_type=media, headers=headers)
     return FileResponse(
         path, filename=job.download_name("docx"), media_type=DOCX_MEDIA_TYPE
     )

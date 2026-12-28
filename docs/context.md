@@ -8,6 +8,8 @@ Mis à jour le 28 décembre 2026. Les repères et consignes (priorité 1) sont i
 
 **Noms des exports**. Les sorties reprennent le nom du document importé avec l’extension cible et le suffixe `-final` pour le PDF validé.
 
+**Export DTBook**. Le document courant est téléchargeable en XML 2005-3 ou en ZIP avec les images. Les tests vérifient le réimport, les cellules fusionnées et les descriptions d’images.
+
 ## Objectif et périmètre
 
 PEP45 est un **progiciel métier d’aide à la transcription et à l’adaptation de documents** pour PLANET, aux PEP du Loiret. Il est accessible depuis un navigateur, avec les documents, la base et les modèles hébergés localement. Le transcripteur importe le brut, applique un profil, relit la première version, la corrige si nécessaire et valide le résultat avant de le remettre à l’élève.
