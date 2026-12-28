@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, ValidationError
 
 from src.adapters.dtbook.dtbook_export import export_dtbook
+from src.adapters.exports.powerpoint import PPTX_MEDIA_TYPE, export_powerpoint
 from src.adapters.pdf.pdf_text import preview_pdf_page
 from src.adapters.review.document import Review, image_of, render_document
 from src.adapters.storage.jobs import JobQueue
@@ -213,6 +214,7 @@ def get_adaptation_job(job_id: UUID, request: Request) -> JobView:
                 "application/pdf": {"schema": {"type": "string", "format": "binary"}},
                 "application/xml": {"schema": {"type": "string", "format": "binary"}},
                 "application/zip": {"schema": {"type": "string", "format": "binary"}},
+                PPTX_MEDIA_TYPE: {"schema": {"type": "string", "format": "binary"}},
             }
         }
     },
@@ -220,7 +222,7 @@ def get_adaptation_job(job_id: UUID, request: Request) -> JobView:
 def download_adaptation_result(
     job_id: UUID,
     request: Request,
-    format: Literal["docx", "pdf", "xml"] = "docx",
+    format: Literal["docx", "pdf", "xml", "pptx"] = "docx",
     final: bool = False,
 ) -> Response:
     job = _require_job(request.app.state.jobs, job_id)
@@ -246,12 +248,19 @@ def download_adaptation_result(
         )
     if not path.is_file():
         raise HTTPException(503, "Le fichier résultat est indisponible.")
-    if format == "xml":
+    if format in ("xml", "pptx"):
         headers = {"Cache-Control": "no-store"}
         try:
             document = Document(path)
-            extension, content = export_dtbook(document)
-            media = f"application/{extension}"
+            if format == "xml":
+                extension, content = export_dtbook(document)
+                media = f"application/{extension}"
+            else:
+                extension = "pptx"
+                media = PPTX_MEDIA_TYPE
+                content, overflow = export_powerpoint(document)
+                if overflow:
+                    headers["X-PEP-Overflow"] = ",".join(map(str, overflow))
         except (InvalidDocument, DocumentTooLarge) as error:
             raise HTTPException(422, str(error)) from error
         filename = job.download_name(extension)
