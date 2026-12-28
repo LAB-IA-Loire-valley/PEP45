@@ -233,6 +233,44 @@ class OllamaPageReviewer:
         self.think = think
         self.image_edge = image_edge
 
+    def review_dtbook_figure(
+        self, image: bytes, instruction: str, labels: tuple[str, ...]
+    ) -> bool:
+        if self.model.lower().endswith((":cloud", "-cloud")):
+            raise OcrError("Choisis un modèle Qwen visuel installé localement.")
+        evidence = json.dumps(
+            {"consigne": instruction[:600], "texte_ocr": "\n".join(labels)[:1200]},
+            ensure_ascii=False,
+        )
+        payload = {
+            "model": self.model,
+            "prompt": (
+                "Vérifie si l’image est un support lisible pour la consigne fournie. "
+                "Le texte OCR est un indice à vérifier avec l’image. "
+                "En cas de doute sur le lien, un libellé ou la lisibilité, indique confirmee=false. "
+                "Ne reformule pas la consigne et ne résous pas l’exercice.\n" + evidence
+            ),
+            "images": [_compact_image(image, self.image_edge)],
+            "format": {
+                "type": "object",
+                "properties": {"confirmee": {"type": "boolean"}},
+                "required": ["confirmee"],
+                "additionalProperties": False,
+            },
+            "stream": False,
+            "think": False,
+            "options": {"temperature": 0, "num_predict": 100},
+        }
+        try:
+            response = json.loads(_generate(payload))
+        except ValueError:
+            return False
+        confirmed = isinstance(response, dict) and response.get("confirmee") is True
+        logger.info(
+            "Vision Qwen %s, support DTBook confirmé : %s.", self.model, confirmed
+        )
+        return confirmed
+
     def classify_layout(self, image: bytes, page: OcrPage) -> OcrPage:
         if self.model.lower().endswith((":cloud", "-cloud")):
             raise OcrError("Choisis un modèle Qwen visuel installé localement.")

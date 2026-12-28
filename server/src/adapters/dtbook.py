@@ -3,6 +3,7 @@
 import posixpath
 import re
 from collections.abc import Callable
+from dataclasses import dataclass
 from io import BytesIO
 from urllib.parse import unquote, urlsplit
 from zipfile import BadZipFile, ZipFile, is_zipfile
@@ -57,6 +58,19 @@ _PARAGRAPH = {
 _HEADINGS = {f"h{i}": f"Heading {i}" for i in range(1, 7)} | {"doctitle": "Heading 1"}
 
 
+@dataclass(frozen=True)
+class DtbookImage:
+    element: etree._Element
+    blob: bytes
+    width_points: float
+
+
+@dataclass(frozen=True)
+class _Assets:
+    load: Callable[[str], bytes]
+    images: list[DtbookImage] | None
+
+
 def _name(node):
     return etree.QName(node).localname
 
@@ -96,7 +110,7 @@ def _image(paragraph, node, asset):
             "Joignez le fichier XML et ses images dans une archive ZIP."
         )
     alt = node.get("alt", "")
-    data = asset(node.get("src", ""))
+    data = asset.load(node.get("src", ""))
     try:
         with Image.open(BytesIO(data)) as picture:
             if picture.width * picture.height > 32_000_000:
@@ -122,6 +136,11 @@ def _image(paragraph, node, asset):
         ) from error
     if alt:
         shape._inline.docPr.set("descr", alt)
+    if asset.images is not None:
+        embed = shape._inline.graphic.graphicData.pic.blipFill.blip.embed
+        asset.images.append(
+            DtbookImage(node, paragraph.part.related_parts[embed].blob, width.pt)
+        )
 
 
 def _inline(paragraph, node, asset, *, bold=False, italic=False):
@@ -270,7 +289,7 @@ def _block(document, node, asset):
         _inline(document.add_paragraph(), node, asset)
 
 
-def _convert(book, asset: Callable[[str], bytes] | None = None):
+def _convert(book, asset: _Assets | None = None):
     document = Document()
     _block(document, book, asset)
     if not (document.paragraphs or document.tables):
@@ -278,7 +297,7 @@ def _convert(book, asset: Callable[[str], bytes] | None = None):
     return document
 
 
-def read_dtbook(source: bytes):
+def read_dtbook(source: bytes, *, images: list[DtbookImage] | None = None):
     buffer = BytesIO(source)
     if not is_zipfile(buffer):
         return _convert(_parse(source))

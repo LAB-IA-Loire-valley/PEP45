@@ -2,6 +2,7 @@ import json
 from dataclasses import replace
 from io import BytesIO
 from uuid import UUID, uuid4
+from zipfile import ZipFile
 
 import pytest
 from docx import Document
@@ -11,10 +12,13 @@ from docx.oxml.ns import qn
 from fastapi.testclient import TestClient
 from ocr_samples import build_illustrated_page, build_scan, build_vector_drawing_page
 from pdf_samples import build_pdf
+from PIL import Image, ImageDraw
 from sqlalchemy import delete
 
 from src.adapters.database import build_engine
 from src.adapters.jobs import jobs
+from src.adapters.ollama_text import OllamaInstructionAdapter
+from src.adapters.ollama_vision import OllamaPageReviewer
 from src.api.main import create_app
 from src.domain.jobs import SourceFormat
 from src.domain.ocr import OcrPage, OcrParagraph, OcrTable, OcrWord
@@ -1010,6 +1014,147 @@ def test_dtbook_job_can_export_its_approved_pdf_with_a_personal_note(
         assert approved.json()["final_pdf_available"]
         pdf = client.get(url + "/result?format=pdf&final=true")
         assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
+
+
+def _dtbook_exercise_zip(*, described=False, include_image=True, grouped=False):
+    description = ' alt="Un trait gradué"' if described else ""
+    caption = "<caption>Figure A</caption>" if described or grouped else ""
+    figure = f'<img src="../images/cercle.png"{description}/>'
+    media = f"{caption}{figure}{figure}" if grouped else f"{figure}{caption}"
+    xml = f"""<dtbook version="2005-3" xmlns="http://www.daisy.org/z3986/2005/dtbook/">
+    <book><bodymatter><level1><h1>Titre</h1><pagenum>12</pagenum>
+    <p>Tu dois entourer 12 cm.</p>
+    <imggroup>{media}</imggroup>
+    <p>Tu dois entourer <strong>15 cm.</strong></p><p>Le texte reste en place.</p>
+    <table><tr><th>Mesure</th></tr><tr><td>12 cm</td></tr></table>
+    </level1></bodymatter></book></dtbook>"""
+    payload = BytesIO()
+    with ZipFile(payload, "w") as archive:
+        archive.writestr("texte/livre.xml", xml)
+        if include_image:
+            picture = Image.new("RGBA", (320, 160), (0, 0, 0, 0))
+            ImageDraw.Draw(picture).text((40, 60), "12 cm", fill="black")
+            png = BytesIO()
+            picture.save(png, format="PNG")
+            archive.writestr("images/cercle.png", png.getvalue())
+    return payload.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("simplify", "described", "proposal", "expected", "grouped"),
+    [
+        (True, False, "Entoure 12 cm.", "Entoure 12 cm.", False),
+        (True, False, "Entoure 13 cm.", "Tu dois entourer 12 cm.", False),
+        (False, True, None, "Tu dois entourer 12 cm.", False),
+        (False, False, None, "Tu dois entourer 12 cm.", True),
+    ],
+)
+def test_dtbook_routes_only_eligible_content_to_models(
+    job_app,
+    profile_settings,
+    monkeypatch,
+    simplify,
+    described,
+    proposal,
+    expected,
+    grouped,
+):
+    calls = []
+
+    def render(path, font, **_settings):
+        path.with_suffix(".pdf").write_bytes(build_pdf(b""))
+        return ["Titre"], ""
+
+    def recognize(image, page, width):
+        calls.append("surya")
+        assert image.startswith(b"\x89PNG") and width > 0
+        with Image.open(BytesIO(image)) as raster:
+            assert raster.getpixel((0, 0)) == (255, 255, 255)
+        return OcrPage(page, ((OcrWord("12 cm", False),),))
+
+    def look(payload):
+        calls.append("vision")
+        assert payload["images"]
+        assert '"consigne": "Tu dois entourer 12 cm."' in payload["prompt"]
+        assert '"texte_ocr": "12 cm"' in payload["prompt"]
+        return '{"confirmee": false}'
+
+    def propose(payload):
+        calls.append("texte")
+        assert '"texte": "Tu dois entourer 12 cm."' in payload["prompt"]
+        assert "15 cm" not in payload["prompt"]
+        return json.dumps({"consignes": [{"bloc": 1, "texte": proposal}]})
+
+    monkeypatch.setattr("src.worker.main.render_document", render)
+    monkeypatch.setattr("src.adapters.ollama_vision._generate", look)
+    source = _dtbook_exercise_zip(described=described, grouped=grouped)
+    with TestClient(job_app) as client:
+        profile = client.post(
+            "/profiles", json={**profile_settings, "simplify_instructions": simplify}
+        ).json()
+        upload = client.post(
+            "/adaptations/jobs",
+            data={"profile_id": profile["id"]},
+            files={"document": ("livre.zip", source)},
+        )
+        assert upload.status_code == 202, upload.text
+        url = upload.headers["Location"]
+        assert process_next_job(
+            job_app.state.jobs,
+            job_app.state.job_files,
+            read_surya=recognize,
+            review_dtbook_figure=OllamaPageReviewer("qwen").review_dtbook_figure,
+            adapt_pdf_text=OllamaInstructionAdapter("qwen", propose),
+        )
+        job = client.get(url).json()
+        assert job["status"] == "succeeded", job
+        assert (
+            calls.count("surya")
+            == calls.count("vision")
+            == (2 if grouped else int(not described))
+        )
+        assert calls.count("texte") == int(simplify)
+        assert any("Support visuel" in alert for alert in job["review_alerts"]) is (
+            not described
+        )
+        assert any("reformulation" in alert for alert in job["review_alerts"]) is (
+            proposal == "Entoure 13 cm."
+        )
+        output = Document(BytesIO(client.get(url + "/result").content))
+        paragraphs = [p.text for p in output.paragraphs]
+        assert expected in paragraphs
+        assert "Tu dois entourer 15 cm." in paragraphs
+        assert "Page source 12" in paragraphs
+        assert output.tables[0].cell(1, 0).text == "12 cm"
+        assert len(output.inline_shapes) == (2 if grouped else 1)
+        if described:
+            assert (
+                output.inline_shapes[0]._inline.docPr.get("descr") == "Un trait gradué"
+            )
+            assert "Figure A" in paragraphs
+        assert client.get(url + "/result?format=pdf&final=true").status_code == 409
+        assert client.post(url + "/validate-pdf").status_code == 200
+        assert client.get(url + "/result?format=pdf&final=true").status_code == 200
+
+
+def test_dtbook_missing_image_is_reported_in_the_job(job_app, profile_settings):
+    with TestClient(job_app) as client:
+        profile = client.post("/profiles", json=profile_settings).json()
+        upload = client.post(
+            "/adaptations/jobs",
+            data={"profile_id": profile["id"]},
+            files={
+                "document": ("livre.zip", _dtbook_exercise_zip(include_image=False))
+            },
+        )
+        assert upload.status_code == 202
+        url = upload.headers["Location"]
+        assert process_next_job(job_app.state.jobs, job_app.state.job_files)
+        job = client.get(url).json()
+        assert job["status"] == "failed"
+        assert "L’image « cercle.png » manque" in job["error"]
+        assert not job["final_pdf_available"]
+        assert client.get(url + "/result").status_code == 409
 
 
 def test_review_settings_keep_edits_and_last_final_pdf(

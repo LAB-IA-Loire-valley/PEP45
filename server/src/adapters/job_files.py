@@ -43,6 +43,16 @@ class JobFiles:
         path = self.result_path(job_id, claim_id).with_suffix(".progress.json")
         return json.loads(path.read_bytes()) if path.is_file() else None
 
+    def write_review_alerts(
+        self, job_id: UUID, claim_id: UUID, alerts: tuple[str, ...]
+    ) -> None:
+        path = self.result_path(job_id, claim_id).with_suffix(".alerts.json")
+        self._write(path, json.dumps(alerts, ensure_ascii=False).encode())
+
+    def read_review_alerts(self, job_id: UUID, claim_id: UUID) -> tuple[str, ...]:
+        path = self.result_path(job_id, claim_id).with_suffix(".alerts.json")
+        return tuple(json.loads(path.read_bytes())) if path.is_file() else ()
+
     @staticmethod
     def _write(path: Path, content: bytes | BinaryIO) -> None:
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)

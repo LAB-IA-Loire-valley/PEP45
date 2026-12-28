@@ -38,6 +38,7 @@ class JobView(BaseModel):
     pdf_available: bool = False
     final_pdf_available: bool = False
     review_pages: tuple[int, ...] = ()
+    review_alerts: tuple[str, ...] = ()
     review_available: bool = False
     validated: bool = False
     progress: ProgressView | None = None
@@ -156,6 +157,7 @@ def get_adaptation_job(job_id: UUID, request: Request) -> JobView:
     state = None
     pdf_available = False
     final_pdf_available = False
+    review_alerts = ()
     if job.status is JobStatus.SUCCEEDED and job.claim_id is not None:
         result_url = str(
             request.url_for("download_adaptation_result", job_id=job.id).path
@@ -164,6 +166,10 @@ def get_adaptation_job(job_id: UUID, request: Request) -> JobView:
         state = review.state()
         final_pdf_available = review.final_pdf(state) is not None
         pdf_available = review.result(state).with_suffix(".pdf").is_file()
+        if job.source_format is SourceFormat.XML:
+            review_alerts = request.app.state.job_files.read_review_alerts(
+                job.id, job.claim_id
+            )
     return JobView(
         id=job.id,
         status=job.status,
@@ -180,6 +186,7 @@ def get_adaptation_job(job_id: UUID, request: Request) -> JobView:
         )
         if state and state["pages"]
         else job.review_pages,
+        review_alerts=review_alerts,
         review_available=bool(state and state["pages"]),
         validated=bool(
             state
