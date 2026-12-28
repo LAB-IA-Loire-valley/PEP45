@@ -131,7 +131,7 @@ function readEditorId() {
 export function Workspace() {
   const [editorId, setEditorId] = useState(readEditorId);
   const [view, setView] = useState(readView);
-  const [submitted, setSubmitted] = useState(false);
+  const [submittedName, setSubmittedName] = useState("");
   const [profiles, setProfiles] = useState<Profiles>({
     items: [],
     loading: true,
@@ -171,6 +171,7 @@ export function Workspace() {
   useEffect(() => {
     const onHashChange = () => {
       if (window.location.hash !== "#view-title") {
+        setSubmittedName("");
         setView(readView());
         setEditorId(readEditorId());
       }
@@ -196,6 +197,7 @@ export function Workspace() {
     // The editor guards hash navigation when corrections are unsaved.
     if (view === "editeur" && event) return true;
     event?.preventDefault();
+    setSubmittedName("");
     if (window.location.hash !== "#" + target)
       window.history.pushState(null, "", "#" + target);
     setView(target);
@@ -312,7 +314,6 @@ export function Workspace() {
   }
 
   function selectFile(next: File) {
-    setSubmitted(false);
     if (file) setOverrides(null);
     clearPreview();
     setPages("");
@@ -360,7 +361,11 @@ export function Workspace() {
         ...(overrides ? { overrides } : {}),
       });
       tracker.track(next, file.name, activeProfile.name);
-      setSubmitted(true);
+      clearPreview();
+      if (readView() === "adapter") {
+        navigate("suivi");
+        setSubmittedName(file.name);
+      }
     } catch (error) {
       setFormError(messageFrom(error));
     } finally {
@@ -369,7 +374,6 @@ export function Workspace() {
   }
 
   function reset() {
-    setSubmitted(false);
     setOverrides(null);
     clearPreview();
     setFile(null);
@@ -458,7 +462,14 @@ export function Workspace() {
         />
       ) : (
         currentView && (
-          <main className="workspace" key={view}>
+          <main
+            className={
+              submittedName && view === "suivi"
+                ? "workspace slide-to-history"
+                : "workspace"
+            }
+            key={view}
+          >
             <div className="page-intro">
               <div className="intro-body">
                 <h1 id="view-title" tabIndex={-1}>
@@ -837,16 +848,6 @@ export function Workspace() {
                       <p className="form-error" role="alert">
                         {formError}
                       </p>
-                    ) : submitted ? (
-                      <p className="submission-notice" role="status">
-                        Adaptation ajoutée à la file.{" "}
-                        <a
-                          href="#suivi"
-                          onClick={(event) => navigate("suivi", event)}
-                        >
-                          Voir le suivi
-                        </a>
-                      </p>
                     ) : (
                       <p className="field-hint">Sortie en Word éditable</p>
                     )}
@@ -901,7 +902,28 @@ export function Workspace() {
               </>
             )}
             {view === "suivi" && (
-              <JobHistory tracked={tracker.items} onRetry={tracker.retry} />
+              <>
+                {submittedName && (
+                  <div className="submission-notice" role="status">
+                    <span className="submission-icon">
+                      <Icon name="check" />
+                    </span>
+                    <div>
+                      <strong>Adaptation ajoutée à la file.</strong>
+                      <span>{submittedName}</span>
+                    </div>
+                    <button
+                      className="icon-button"
+                      type="button"
+                      aria-label="Masquer la confirmation"
+                      onClick={() => setSubmittedName("")}
+                    >
+                      <Icon name="close" size={17} />
+                    </button>
+                  </div>
+                )}
+                <JobHistory tracked={tracker.items} onRetry={tracker.retry} />
+              </>
             )}
           </main>
         )

@@ -198,10 +198,12 @@ it("prepares a PDF and offers the Word download after successful processing", as
     pages: "2",
     isbnEan: "",
   });
-  await user.click(screen.getByRole("link", { name: /^suivi$/i }));
+  expect(window.location.hash).toBe("#suivi");
+  expect(api.closePdfPreview).toHaveBeenCalledWith("preview-1");
   expect(
     screen.getByRole("heading", { name: "Suivi des adaptations" }),
   ).toBeTruthy();
+  expect(screen.getByText("Adaptation ajoutée à la file.")).toBeTruthy();
   expect(screen.queryByRole("link", { name: "Voir le suivi" })).toBeNull();
   const download = await screen.findByRole("button", { name: "Télécharger" });
   expect(screen.queryByRole("link", { name: "Word" })).toBeNull();
@@ -272,14 +274,14 @@ it("keeps the first job visible after sending a second one and reloading", async
   await user.click(
     screen.getByRole("button", { name: /lancer l’adaptation/i }),
   );
+  await user.click(screen.getByRole("button", { name: "Nouvelle adaptation" }));
   await user.upload(
-    screen.getByLabelText(/changer le fichier/i),
+    screen.getByLabelText(/choisir un fichier/i),
     new File(["b"], "second.pdf"),
   );
   await user.click(
     screen.getByRole("button", { name: /lancer l’adaptation/i }),
   );
-  await user.click(screen.getByRole("link", { name: /^suivi$/i }));
   expect(
     await screen.findByRole("heading", { name: "premier.pdf" }),
   ).toBeTruthy();
@@ -295,6 +297,74 @@ it("keeps the first job visible after sending a second one and reloading", async
   expect(
     await screen.findByRole("heading", { name: "second.pdf" }),
   ).toBeTruthy();
+});
+
+it("keeps the document and its settings on the form when the upload fails", async () => {
+  vi.mocked(api.createJob).mockRejectedValue(new Error("Envoi interrompu"));
+  const user = userEvent.setup();
+  render(<Workspace />);
+  await screen.findByRole("option", { name: /lecture confort/i });
+  await user.selectOptions(
+    screen.getByLabelText(/profil d’adaptation/i),
+    profile.id,
+  );
+  await user.upload(
+    screen.getByLabelText(/choisir un fichier/i),
+    new File(["a"], "manuel.docx"),
+  );
+  await user.click(
+    screen.getByRole("button", { name: /lancer l’adaptation/i }),
+  );
+  expect(await screen.findByText("Envoi interrompu")).toBeTruthy();
+  expect(window.location.hash).toBe("#adapter");
+  expect(screen.getByText("manuel.docx")).toBeTruthy();
+  expect(
+    screen
+      .getByRole("button", { name: /lancer l’adaptation/i })
+      .hasAttribute("disabled"),
+  ).toBe(false);
+});
+
+it("renames a PDF without clearing the selected pages or changing its extension", async () => {
+  const user = userEvent.setup();
+  vi.mocked(api.createJob).mockResolvedValue(queued);
+  vi.mocked(api.fetchJob).mockResolvedValue(queued);
+  render(<Workspace />);
+  await screen.findByRole("option", { name: /lecture confort/i });
+  await user.selectOptions(
+    screen.getByLabelText(/profil d’adaptation/i),
+    profile.id,
+  );
+  const source = new File(["sample"], "manuel.v2.pdf", {
+    type: "application/pdf",
+  });
+  await user.upload(screen.getByLabelText(/choisir un fichier/i), source);
+  await user.type(screen.getByLabelText(/pages à adapter/i), "2-4");
+  await user.click(screen.getByRole("button", { name: "Renommer le fichier" }));
+  const input = screen.getByRole("textbox", { name: "Nom du fichier" });
+  await user.clear(input);
+  await user.type(input, "../chapitre");
+  await user.keyboard("{Enter}");
+  expect(screen.getByRole("alert").textContent).toMatch(/nom/i);
+  expect(api.createJob).not.toHaveBeenCalled();
+  await user.clear(input);
+  await user.type(input, "Leçon 1.pdf");
+  await user.keyboard("{Enter}");
+  expect(screen.getByText("Leçon 1.pdf")).toBeTruthy();
+  await user.click(
+    screen.getByRole("button", { name: /lancer l’adaptation/i }),
+  );
+  expect(api.createJob).toHaveBeenCalledWith(
+    expect.objectContaining({
+      file: expect.objectContaining({
+        name: "Leçon 1.pdf",
+        size: source.size,
+        type: source.type,
+      }),
+      pages: "2-4",
+    }),
+  );
+  expect(screen.getByRole("heading", { name: "Leçon 1.pdf" })).toBeTruthy();
 });
 
 it("opens the profiles view and uses a profile in the current draft", async () => {
