@@ -33,6 +33,21 @@ class SuryaPageReader:
         self.executable = executable
 
     def __call__(self, image: bytes, page_number: int, width_points: float) -> OcrPage:
+        return self._read(image, page_number, width_points, standalone_figure=False)
+
+    def read_figure(
+        self, image: bytes, page_number: int, width_points: float
+    ) -> OcrPage:
+        return self._read(image, page_number, width_points, standalone_figure=True)
+
+    def _read(
+        self,
+        image: bytes,
+        page_number: int,
+        width_points: float,
+        *,
+        standalone_figure: bool,
+    ) -> OcrPage:
         runner = Path(__file__).with_name("surya_runner.py")
         try:
             result = subprocess.run(
@@ -46,7 +61,11 @@ class SuryaPageReader:
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             raise OcrError("La reconnaissance Surya est indisponible.") from error
         return parse_surya_page(
-            image, prediction, page_number=page_number, width_points=width_points
+            image,
+            prediction,
+            page_number=page_number,
+            width_points=width_points,
+            standalone_figure=standalone_figure,
         )
 
 
@@ -163,7 +182,12 @@ def _table(node, box: SourceBox) -> OcrTable | None:
 
 
 def parse_surya_page(
-    image: bytes, prediction, *, page_number: int, width_points: float
+    image: bytes,
+    prediction,
+    *,
+    page_number: int,
+    width_points: float,
+    standalone_figure: bool = False,
 ) -> OcrPage:
     if not isinstance(prediction, dict) or not isinstance(
         prediction.get("blocks"), list
@@ -191,14 +215,23 @@ def parse_surya_page(
                 continue
             kind = VISUAL_KINDS.get(label)
             if kind:
-                if (box.right - box.left) * (
-                    box.bottom - box.top
-                ) >= raster.width * raster.height * 0.9:
+                area = (box.right - box.left) * (box.bottom - box.top)
+                if not standalone_figure and area >= raster.width * raster.height * 0.9:
                     review = True
                     continue
                 figure = _figure(raster, box, width_points, kind)
                 figures.append(figure)
                 blocks.append(figure)
+                if standalone_figure:
+                    node = _read_html(entry.get("html"))
+                    if node is not None:
+                        for description in node.xpath(
+                            './/*[contains(concat(" ",normalize-space(@class)," "), " img-desc ")]'
+                        ):
+                            description.drop_tree()
+                        text = " ".join(node.text_content().split())
+                        if text:
+                            lines.append((OcrWord(text, False, box),))
                 continue
             node = _read_html(entry.get("html"))
             if label == "Table":
