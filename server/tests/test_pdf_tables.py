@@ -4,7 +4,7 @@ from pdf_samples import build_pdf
 from pypdf import PdfWriter
 from pypdf.generic import Destination, Fit, TextStringObject
 
-from src.adapters.pdf_tables import RenderedWord, check_table_render
+from src.adapters.pdf.pdf_tables import RenderedWord, check_table_render
 
 
 def marked_pdf(tmp_path, streams, marks):

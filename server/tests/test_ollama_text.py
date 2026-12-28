@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from src.adapters.ollama_text import OllamaInstructionAdapter
+from src.adapters.ai.ollama_text import OllamaInstructionAdapter
 from src.domain.ocr import OcrPage, OcrParagraph, OcrWord, SourceBox
 
 

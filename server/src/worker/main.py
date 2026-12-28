@@ -8,23 +8,23 @@ from time import monotonic, sleep, time
 
 from sqlalchemy.exc import OperationalError
 
-from src.adapters.database import build_engine
-from src.adapters.dtbook import DtbookImage, read_dtbook
-from src.adapters.dtbook_adaptation import FigureReviewer, adapt_dtbook
-from src.adapters.job_files import JobFiles
-from src.adapters.jobs import JobQueue
-from src.adapters.ocr import open_pdf_ocr
-from src.adapters.ollama_text import OllamaInstructionAdapter
-from src.adapters.ollama_vision import (
+from src.adapters.ai.ollama_text import OllamaInstructionAdapter
+from src.adapters.ai.ollama_vision import (
     DEFAULT_IMAGE_EDGE,
     DEFAULT_QWEN_MODEL,
     OllamaPageReviewer,
     _generate,
 )
-from src.adapters.pdf_text import iter_pdf_pages
-from src.adapters.review import Review, render_document
-from src.adapters.surya_reader import SuryaPageReader
-from src.adapters.word import DocumentTooLarge, InvalidDocument, WordFormatter
+from src.adapters.ai.surya_reader import SuryaPageReader
+from src.adapters.dtbook.dtbook_adaptation import FigureReviewer, adapt_dtbook
+from src.adapters.dtbook.reader import DtbookImage, read_dtbook
+from src.adapters.pdf.ocr import open_pdf_ocr
+from src.adapters.pdf.pdf_text import iter_pdf_pages
+from src.adapters.review.document import Review, render_document
+from src.adapters.storage.database import build_engine
+from src.adapters.storage.job_files import JobFiles
+from src.adapters.storage.jobs import JobQueue
+from src.adapters.word.formatter import DocumentTooLarge, InvalidDocument, WordFormatter
 from src.domain.jobs import Claim, SourceFormat
 from src.domain.ocr import OcrError, OcrPage, PageReview, RasterReader
 

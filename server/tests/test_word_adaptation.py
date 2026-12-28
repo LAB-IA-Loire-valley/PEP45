@@ -9,7 +9,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import RGBColor
 
-from src.adapters.word import WordFormatter
+from src.adapters.word.formatter import WordFormatter
 from src.domain.ocr import Exercise, OcrPage, OcrParagraph, OcrWord, SourceBox
 from src.domain.profiles import ProfileSettings
 
@@ -228,7 +228,7 @@ def test_adaptation_rejects_oversized_input(
 def test_adaptation_rejects_oversized_expanded_docx(
     client, profile_id, source_docx, monkeypatch
 ):
-    monkeypatch.setattr("src.adapters.word.MAX_EXPANDED_BYTES", 100)
+    monkeypatch.setattr("src.adapters.word.formatter.MAX_EXPANDED_BYTES", 100)
     assert adapt(client, profile_id, "exemple.docx", source_docx).status_code == 413
 
 

@@ -5,7 +5,7 @@ from io import BytesIO
 import pytest
 from PIL import Image
 
-from src.adapters import ollama_vision
+from src.adapters.ai import ollama_vision
 from src.domain.ocr import OcrError, OcrPage, OcrWord, SourceBox
 
 

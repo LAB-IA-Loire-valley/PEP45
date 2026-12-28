@@ -1,6 +1,8 @@
 # PEP45 — État du progiciel
 
-Mis à jour le 28 décembre 2026. Les repères et consignes (priorité 1) sont intégrés à `dev` via la [PR #66](https://github.com/LAB-IA-Loire-valley/PEP45/pull/66), les tableaux (priorité 2) via la [PR #67](https://github.com/LAB-IA-Loire-valley/PEP45/pull/67), la pagination et les styles (priorité 3) via les [PR #68](https://github.com/LAB-IA-Loire-valley/PEP45/pull/68) et [#69](https://github.com/LAB-IA-Loire-valley/PEP45/pull/69), et les aides à la lecture et polices (priorité 4) via la [PR #70](https://github.com/LAB-IA-Loire-valley/PEP45/pull/70). Le lot XML de la priorité 5, validé en recette, est intégré à `dev` depuis `feature/recette-xml`. [Plan de la priorité 5](superpowers/plans/2026-12-18-priorite-5-recette-xml.md)
+Mis à jour le 28 décembre 2026. Les repères et consignes (priorité 1) sont intégrés à `dev` via la [PR #66](https://github.com/LAB-IA-Loire-valley/PEP45/pull/66), les tableaux (priorité 2) via la [PR #67](https://github.com/LAB-IA-Loire-valley/PEP45/pull/67), la pagination et les styles (priorité 3) via les [PR #68](https://github.com/LAB-IA-Loire-valley/PEP45/pull/68) et [#69](https://github.com/LAB-IA-Loire-valley/PEP45/pull/69), et les aides à la lecture et polices (priorité 4) via la [PR #70](https://github.com/LAB-IA-Loire-valley/PEP45/pull/70). Le lot XML de la priorité 5, validé en recette, est intégré à `dev` via la [PR #71](https://github.com/LAB-IA-Loire-valley/PEP45/pull/71). [Plan de la priorité 5](superpowers/plans/2026-12-18-priorite-5-recette-xml.md)
+
+**Rangement en recette sur `feature/atelier-formats`**. Les 45 modules de `server/src/adapters/` sont répartis en neuf dossiers. Le client regroupe 21 fichiers dans sept dossiers sous `client/src/`. Les tests restent à leur emplacement. Les imports, les références des tests, les imports Alembic et les chemins du stockage et du moteur de lecture ont été adaptés. [Organisation du dépôt](organisation.md)
 
 ## Objectif et périmètre
 

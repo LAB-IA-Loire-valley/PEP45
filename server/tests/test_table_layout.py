@@ -2,8 +2,8 @@ from io import BytesIO
 
 from docx import Document
 
-from src.adapters.table_layout import detect_grids, reconstruct_tables
-from src.adapters.word import WordFormatter
+from src.adapters.word.formatter import WordFormatter
+from src.adapters.word.table_layout import detect_grids, reconstruct_tables
 from src.domain.ocr import OcrPage, OcrWord, SourceBox
 from src.domain.profiles import ProfileSettings
 

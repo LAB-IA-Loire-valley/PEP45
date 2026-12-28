@@ -3,8 +3,8 @@ from io import BytesIO
 
 from PIL import Image, ImageDraw
 
-from src.adapters import ollama_vision
-from src.adapters.ollama_layout import classify_blocks
+from src.adapters.ai import ollama_vision
+from src.adapters.ai.ollama_layout import classify_blocks
 from src.domain.ocr import OcrPage, OcrParagraph, OcrWord, SourceBox, SourceFigure
 
 

@@ -6,7 +6,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Form, HTTPException, Response, UploadFile
 
-from src.adapters.word import (
+from src.adapters.word.formatter import (
     DOCX_MEDIA_TYPE,
     DocumentTooLarge,
     InvalidDocument,

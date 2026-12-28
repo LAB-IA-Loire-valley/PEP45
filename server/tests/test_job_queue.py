@@ -4,8 +4,8 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import delete
 
-from src.adapters.database import build_engine
-from src.adapters.jobs import JobQueue, jobs
+from src.adapters.storage.database import build_engine
+from src.adapters.storage.jobs import JobQueue, jobs
 from src.domain.jobs import JobStatus
 from src.domain.profiles import Profile
 

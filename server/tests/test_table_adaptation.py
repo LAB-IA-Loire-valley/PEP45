@@ -7,8 +7,8 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Mm, Pt
 
-from src.adapters.word import WordFormatter
-from src.adapters.word_layout import content_width
+from src.adapters.word.formatter import WordFormatter
+from src.adapters.word.word_layout import content_width
 from src.domain.ocr import OcrPage, OcrTable, OcrWord
 from src.domain.profiles import ProfileSettings
 
@@ -185,7 +185,7 @@ def test_table_cells_keep_units_together_and_can_grow_after_typography(
 
 
 def test_fit_measures_fonts_applied_to_the_cells(profile_settings, monkeypatch):
-    from src.adapters import word_tables
+    from src.adapters.word import word_tables
 
     original, _ = native_table((("Mesure", "Valeur"), ("Hauteur", "14»")))
     calls = []

@@ -1,9 +1,9 @@
-import { ChoiceTiles } from "../src/ChoiceTiles";
+import { ChoiceTiles } from "../src/components/ChoiceTiles";
 import { useState } from "react";
 import { cleanup, render, screen, fireEvent } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { FontPicker } from "../src/FontPicker";
-import { ProcessingAnimation } from "../src/ProcessingAnimation";
+import { FontPicker } from "../src/profiles/FontPicker";
+import { ProcessingAnimation } from "../src/jobs/ProcessingAnimation";
 afterEach(cleanup);
 it("filters fonts and selects a family with the keyboard", () => {
   const change = vi.fn();

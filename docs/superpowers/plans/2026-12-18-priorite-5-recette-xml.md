@@ -23,7 +23,7 @@
 
 ## 1. Recetter l’import sur un fichier réel
 
-**Fichiers.** `server/tests/test_dtbook.py`, `server/tests/test_job_api.py`, `docs/recette-export-final-dtbook.md`. Pour chaque écart confirmé, corriger `server/src/adapters/dtbook.py` s’il concerne la lecture et réutiliser les règles de composition Word si l’écart apparaît à l’application du profil.
+**Fichiers.** `server/tests/test_dtbook.py`, `server/tests/test_job_api.py`, `docs/recette-export-final-dtbook.md`. Pour chaque écart confirmé, corriger `server/src/adapters/dtbook/reader.py` s’il concerne la lecture et réutiliser les règles de composition Word si l’écart apparaît à l’application du profil.
 
 - [ ] Inventorier un fichier PLANET autorisé et, si elle existe, son adaptation de référence. Relever le schéma et sa version, les repères source, les images et légendes, les tableaux et les formules. Pour les vérifications reproductibles, créer un DTBook synthétique qui représente ces structures sans reprendre le contenu du document.
 - [ ] Faire l’aller complet dans l’atelier avec un profil PLANET. Comparer dans l’ordre les titres et paragraphes, les repères source, les cellules et leurs en-têtes, chaque figure et la légende associée. Vérifier les textes alternatifs dans le Word. Contrôler dans le PDF paginé la lisibilité au corps du profil, notamment en double A5, puis valider et télécharger le PDF final.
@@ -32,7 +32,7 @@
 
 ## 2. Rendre les échecs d’import compréhensibles
 
-**Fichiers.** `server/src/adapters/dtbook.py`, `server/tests/test_dtbook.py`, `server/tests/test_job_api.py`. Réutiliser `InvalidDocument`, `DocumentTooLarge` et l’affichage d’erreur existant de **Suivi**.
+**Fichiers.** `server/src/adapters/dtbook/reader.py`, `server/tests/test_dtbook.py`, `server/tests/test_job_api.py`. Réutiliser `InvalidDocument`, `DocumentTooLarge` et l’affichage d’erreur existant de **Suivi**.
 
 - [ ] Écrire des tests unitaires avec un XML mal formé, un DTBook d’une autre version, un ZIP contenant deux livres DTBook valides et une image référencée absente. Pour le XML seul et le ZIP à un seul fichier XML, attendre la même cause précise. Pour deux livres, attendre un message qui demande un seul livre. Pour un livre accompagné d’un XML auxiliaire, vérifier l’import du livre. Pour l’image absente, attendre la mention de son nom `cercle.png`. Ajouter un cas avec une image pointant vers une ressource externe et vérifier le refus de la référence.
 - [ ] Dans `read_dtbook(source: bytes)`, propager l’erreur précise de `_parse` quand le ZIP contient un seul XML. Dans un ZIP contenant plusieurs XML, continuer à sélectionner l’unique DTBook valide. En cas d’ambiguïté, demander une archive contenant un seul livre. Ajouter le nom du fichier attendu à l’erreur de média manquant.
@@ -42,7 +42,7 @@
 
 **Condition proposée.** Activer ce lot avec un exemple DTBook contenant des formules à traiter. Les limites de la première version couvrent les symboles et groupements, les fractions, les exposants, les indices et les racines carrées. Toute structure supplémentaire trouvée dans le corpus revient à la validation du périmètre.
 
-**Fichiers.** `server/src/adapters/dtbook.py`, `server/src/adapters/dtbook_math.py`, `server/tests/test_dtbook.py`. L’interface proposée `to_office_math(node: etree._Element) -> etree._Element` produit un élément `m:oMath` pour les constructions prises en charge.
+**Fichiers.** `server/src/adapters/dtbook/reader.py`, `server/src/adapters/dtbook/dtbook_math.py`, `server/tests/test_dtbook.py`. L’interface proposée `to_office_math(node: etree._Element) -> etree._Element` produit un élément `m:oMath` pour les constructions prises en charge.
 
 - [ ] Écrire un test avec une formule en ligne représentant `1/2` comme une fraction, et les formes réellement présentes dans le fichier de recette. Vérifier l’ordre des éléments Office Math et les textes qui encadrent la formule. Tester le refus explicite d’une structure hors périmètre, par exemple `mtable`, sans aucun résultat partiel.
 - [ ] Appeler la même conversion locale depuis `_inline` et `_block` selon l’emplacement de la formule. Utiliser le namespace MathML et une liste fermée de balises prises en charge. Lever une erreur compréhensible pour une formule non convertible et indiquer le recours à la version PDF. La conversion conserve la forme mathématique et reste déterministe.

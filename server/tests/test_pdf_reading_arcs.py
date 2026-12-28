@@ -2,11 +2,11 @@ from pypdf import PdfReader, PdfWriter
 from pypdf.annotations import Link
 from pypdf.generic import DecodedStreamObject, NameObject
 
-from src.adapters.word_arcs import ARC_LINK
+from src.adapters.word.word_arcs import ARC_LINK
 
 
 def test_arcs_use_final_link_rectangles_in_both_columns(tmp_path):
-    from src.adapters.pdf_reading_arcs import draw_reading_arcs
+    from src.adapters.pdf.pdf_reading_arcs import draw_reading_arcs
 
     source = tmp_path / "rendered.pdf"
     output = tmp_path / "ready.pdf"

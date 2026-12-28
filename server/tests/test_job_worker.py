@@ -7,9 +7,9 @@ import pytest
 from docx import Document
 from sqlalchemy import delete
 
-from src.adapters.database import build_engine
-from src.adapters.job_files import JobFiles
-from src.adapters.jobs import JobQueue, jobs
+from src.adapters.storage.database import build_engine
+from src.adapters.storage.job_files import JobFiles
+from src.adapters.storage.jobs import JobQueue, jobs
 from src.domain.jobs import JobStatus
 from src.domain.profiles import Profile
 from src.worker import main as worker

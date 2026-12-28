@@ -15,17 +15,17 @@ import {
   type ProfileOverrides,
   type AdaptationSettings,
 } from "./api";
-import { DocumentEditor } from "./ReviewEditor";
-import { JobHistory } from "./JobHistory";
-import { Icon, type IconName } from "./Icon";
-import { ProfilesView } from "./ProfilesView";
-import { ProfileEditor } from "./ProfileEditor";
+import { DocumentEditor } from "./review/ReviewEditor";
+import { JobHistory } from "./jobs/JobHistory";
+import { Icon, type IconName } from "./components/Icon";
+import { ProfilesView } from "./profiles/ProfilesView";
+import { ProfileEditor } from "./profiles/ProfileEditor";
 import {
   isActive,
   messageFrom,
   useJobPolling,
   useJobTracking,
-} from "./useJobTracking";
+} from "./jobs/useJobTracking";
 
 type Profiles = { items: Profile[]; loading: boolean; error: string };
 const number = new Intl.NumberFormat("fr-FR");

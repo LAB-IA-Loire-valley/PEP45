@@ -7,10 +7,14 @@ from fastapi import APIRouter, Form, HTTPException, Query, Request, Response, Up
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, ValidationError
 
-from src.adapters.jobs import JobQueue
-from src.adapters.pdf_text import preview_pdf_page
-from src.adapters.review import Review, image_of, render_document
-from src.adapters.word import DOCX_MEDIA_TYPE, DocumentTooLarge, InvalidDocument
+from src.adapters.pdf.pdf_text import preview_pdf_page
+from src.adapters.review.document import Review, image_of, render_document
+from src.adapters.storage.jobs import JobQueue
+from src.adapters.word.formatter import (
+    DOCX_MEDIA_TYPE,
+    DocumentTooLarge,
+    InvalidDocument,
+)
 from src.api.adaptations import validate_upload
 from src.api.profiles import Repository, require_profile
 from src.domain.book_reference import normalize_book_reference

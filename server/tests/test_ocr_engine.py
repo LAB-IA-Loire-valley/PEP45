@@ -4,7 +4,7 @@ from ocr_samples import build_illustrated_page, build_scan
 from pdf_samples import build_pdf
 from PIL import Image
 
-from src.adapters.ocr import open_pdf_ocr, parse_tesseract_tsv
+from src.adapters.pdf.ocr import open_pdf_ocr, parse_tesseract_tsv
 from src.domain.ocr import OcrParagraph, SourceFigure
 
 

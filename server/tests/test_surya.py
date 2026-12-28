@@ -5,8 +5,8 @@ from ocr_samples import build_scan
 from pdf_samples import build_pdf
 from PIL import Image
 
-from src.adapters import ocr
-from src.adapters.surya_reader import parse_surya_page
+from src.adapters.ai.surya_reader import parse_surya_page
+from src.adapters.pdf import ocr
 from src.domain.ocr import (
     OcrError,
     OcrPage,

@@ -4,9 +4,9 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import JSON, bindparam, text
 
-from src.adapters.database import build_engine
-from src.adapters.jobs import JobQueue
-from src.adapters.profiles import ProfileRepository
+from src.adapters.storage.database import build_engine
+from src.adapters.storage.jobs import JobQueue
+from src.adapters.storage.profiles import ProfileRepository
 from src.domain.jobs import SourceFormat
 from src.domain.profiles import Profile
 
