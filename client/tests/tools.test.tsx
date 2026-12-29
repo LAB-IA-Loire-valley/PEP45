@@ -1,6 +1,12 @@
 import { ChoiceTiles } from "../src/components/ChoiceTiles";
 import { useState } from "react";
-import { cleanup, render, screen, fireEvent } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  fireEvent,
+} from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { FontPicker } from "../src/profiles/FontPicker";
 import { DownloadMenu } from "../src/components/DownloadMenu";
@@ -126,6 +132,46 @@ it("announces the actual processing stage and frames the four corners of the sou
     "Analyse des images",
   );
   expect(screen.getByText("Page source 4")).toBeTruthy();
+});
+
+it("keeps the elapsed time and counts selected pages independently of their source numbers", () => {
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(3700000);
+    const progress = {
+      stage: "vision",
+      page: 10,
+      completed_pages: 1,
+      total_pages: 2,
+      started_at: 100,
+      server_time: 234,
+    };
+    const { rerender } = render(<ProcessingAnimation progress={progress} />);
+    expect(screen.getByText("Page source 10")).toBeTruthy();
+    expect(screen.getByText("1 page traitée sur 2")).toBeTruthy();
+    expect(screen.getByText("1 restante")).toBeTruthy();
+    expect(screen.getByText("02 min 14 s écoulées")).toBeTruthy();
+    expect(screen.getByRole("progressbar").getAttribute("value")).toBe("1");
+    act(() => vi.advanceTimersByTime(1000));
+    rerender(
+      <ProcessingAnimation
+        progress={{
+          ...progress,
+          page: null,
+          stage: "preview",
+          completed_pages: 2,
+        }}
+      />,
+    );
+    expect(screen.getByText("02 min 15 s écoulées")).toBeTruthy();
+    expect(screen.getByText("2 pages traitées sur 2")).toBeTruthy();
+    expect(screen.queryByText("Page source 10")).toBeNull();
+    expect(screen.getByRole("status").textContent).toContain(
+      "Vérification du rendu PDF",
+    );
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("selects a visible spacing choice and submits its value", () => {

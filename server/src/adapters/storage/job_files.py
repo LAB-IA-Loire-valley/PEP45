@@ -52,15 +52,27 @@ class JobFiles:
             except FileNotFoundError:
                 continue
 
-    def write_progress(self, job_id, claim_id, stage, page=None):
+    def write_progress(self, job_id, claim_id, stage, page=None, **details):
         path = self.result_path(job_id, claim_id).with_suffix(".progress.json")
-        self._write(path, json.dumps({"stage": stage, "page": page}).encode())
+        self._write(
+            path, json.dumps({"stage": stage, "page": page, **details}).encode()
+        )
 
     def read_progress(self, job_id, claim_id):
         if claim_id is None:
             return None
         path = self.result_path(job_id, claim_id).with_suffix(".progress.json")
         return json.loads(path.read_bytes()) if path.is_file() else None
+
+    def duration_seconds(self, job_id, claim_id):
+        progress = self.read_progress(job_id, claim_id)
+        if (
+            not progress
+            or "finished_at" not in progress
+            or "started_at" not in progress
+        ):
+            return None
+        return max(0, int(progress["finished_at"] - progress["started_at"]))
 
     def write_review_alerts(
         self, job_id: UUID, claim_id: UUID, alerts: tuple[str, ...]

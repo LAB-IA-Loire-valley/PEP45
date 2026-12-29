@@ -111,11 +111,15 @@ def test_word_conversion_follows_the_orientation_of_each_source_page(client):
 
 def test_scans_require_surya_and_vision_and_skip_rewriting(client):
     calls = []
+    snapshots = []
 
     def surya(image, page, width):
         from src.domain.ocr import OcrPage, OcrWord
 
         calls.append("surya")
+        with client.app.state.jobs.engine.connect() as conn:
+            job_id = conn.execute(jobs.select()).one().id
+        snapshots.append(client.get(f"/conversions/{job_id}").json()["progress"])
         return OcrPage(page, ((OcrWord("Complète la phrase.", False),),))
 
     def vision(image, page):
@@ -135,4 +139,7 @@ def test_scans_require_surya_and_vision_and_skip_rewriting(client):
         adapt_pdf_text=rewrite,
     )
     assert calls == ["surya", "vision"]
+    progress = snapshots[0]
+    assert progress["server_time"] >= progress["started_at"]
+    assert (progress["completed_pages"], progress["total_pages"]) == (0, 1)
     assert Document(BytesIO(result.content)).paragraphs[0].text == "Complète la phrase."

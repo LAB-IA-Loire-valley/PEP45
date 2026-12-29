@@ -1,6 +1,6 @@
 # Inventaire des travaux restant pour valider le prototype PEP45
 
-Audit du 22 décembre 2026 à partir du CDC PLANET, des deux classeurs d’annexes locaux, du code et des comptes rendus de recette. Les priorités 1 à 4 sont intégrées à `dev`. Le lot DTBook est en recette sur `feature/recette-xml`, avec un essai synthétique de bout en bout. Le CDC ne fixe aucun sous-ensemble fonctionnel propre au prototype. PLANET doit valider les limites retenues. [CDC, pages 2 à 4](CDC/2026%2006%20PLANET%20-%20CDC%20IA%20TA.pdf) · [Contexte du projet](context.md)
+Audit du 22 décembre 2026, actualisé le 29 décembre à partir du CDC PLANET, des deux classeurs d’annexes locaux, du code et des comptes rendus de recette. Les priorités 1 à 4 et le lot DTBook sont intégrés à `dev`. La recette DTBook couvre des exemples synthétiques de bout en bout. Le CDC ne fixe aucun sous-ensemble fonctionnel propre au prototype. PLANET doit valider les limites retenues. [CDC, pages 2 à 4](CDC/2026%2006%20PLANET%20-%20CDC%20IA%20TA.pdf) · [Contexte du projet](context.md)
 
 ## 1. Écarts fonctionnels confirmés
 
@@ -30,7 +30,7 @@ Recettes de référence. [Tableaux, figures et exercices](recette-exercices.md) 
 
 ## 3. Fonctions en place à inclure dans la recette finale
 
-- Import PDF natif, scanné ou hybride et DOCX, avec association facultative de l’ISBN/EAN. La sélection des pages est disponible pour le PDF. Ajouter le DTBook du lot en recette à la même vérification de bout en bout.
+- Import PDF natif, scanné ou hybride, DOCX et DTBook, avec association facultative de l’ISBN/EAN. La sélection des pages est disponible pour le PDF. Vérifier le DTBook sur une source réelle de PLANET.
 - Saisie manuelle des critères, profils enregistrés et réutilisables, réglages ponctuels et conservation des réglages effectifs dans chaque adaptation.
 - A4 portrait et paysage, double A5 et A3 à la demande. Corps de 14 à 36 pt, capitales, gras, interlignes de 1, 1,5 et 2, interlettrage de 0 à 5. Contrôler les polices dans les fichiers obtenus sur les équipements de recette.
 - Colorisation des mots ou des syllabes avec palette et cadence, couleur des lettres muettes, couleur ou style Word par phonème, et couleur ou surlignage des lignes du PDF. Vérifier notamment le cas d’annexe « un mot sur deux » pour les syllabes et les priorités quand plusieurs aides sont activées.

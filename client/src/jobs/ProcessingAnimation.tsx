@@ -1,4 +1,5 @@
 import type { JobProgress } from "../api";
+import { TaskProgress } from "./TaskProgress";
 const stages: Record<string, { title: string; description: string }> = {
   extraction: {
     title: "Lecture du document",
@@ -21,7 +22,7 @@ const stages: Record<string, { title: string; description: string }> = {
     description: "Mise en forme du document avec les réglages du profil.",
   },
   preview: {
-    title: "Vérification du rendu",
+    title: "Vérification du rendu PDF",
     description: "Préparation des pages à relire.",
   },
 };
@@ -37,10 +38,10 @@ export function ProcessingAnimation({
   return (
     <div className={"processing-banner phase-" + stage}>
       <div className="processing-paper" aria-hidden="true">
-        {jobId && (
+        {jobId && progress?.page && (
           <img
             className="processing-thumbnail"
-            src={`/api/adaptations/jobs/${encodeURIComponent(jobId)}/source-thumbnail?page=${progress?.page ?? 1}`}
+            src={`/api/adaptations/jobs/${encodeURIComponent(jobId)}/source-thumbnail?page=${progress.page}`}
             alt=""
             onError={(e) => {
               e.currentTarget.style.visibility = "hidden";
@@ -78,14 +79,8 @@ export function ProcessingAnimation({
             ···
           </span>
         </p>
-        <span>{content.description}</span>
-      </div>
-      <div className="phase-chips" aria-hidden="true">
-        {["ocr", "vision", "language"].map((s, i) => (
-          <span className={s === stage ? "active" : ""} key={s}>
-            {["Lecture", "Images", "Consignes"][i]}
-          </span>
-        ))}
+        <span className="processing-description">{content.description}</span>
+        <TaskProgress progress={progress} />
       </div>
     </div>
   );

@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from src.adapters.exports.powerpoint import PPTX_MEDIA_TYPE
 from src.adapters.word.formatter import DOCX_MEDIA_TYPE
 from src.api.adaptations import upload_format
+from src.api.jobs import ProgressView
 from src.domain.jobs import JobStatus, TargetFormat, document_name
 
 router = APIRouter(prefix="/conversions", tags=["conversions"])
@@ -27,9 +28,10 @@ class ConversionView(BaseModel):
     id: UUID
     target: TargetFormat
     status: JobStatus
+    duration_seconds: int | None = None
     result_url: str | None = None
     error: str | None = None
-    progress: dict | None = None
+    progress: ProgressView | None = None
     alerts: tuple[str, ...] = ()
 
 
@@ -69,10 +71,16 @@ def get_conversion(request: Request, job_id: UUID) -> ConversionView:
     job = _require_conversion(request, job_id)
     files = request.app.state.job_files
     view = ConversionView(
-        id=job.id, target=job.target, status=job.status, error=job.error
+        id=job.id,
+        target=job.target,
+        status=job.status,
+        error=job.error,
+        progress=files.read_progress(job.id, job.claim_id)
+        if job.status is JobStatus.RUNNING
+        else None,
     )
-    if job.status is JobStatus.RUNNING:
-        view.progress = files.read_progress(job.id, job.claim_id)
+    if job.status in (JobStatus.SUCCEEDED, JobStatus.FAILED):
+        view.duration_seconds = files.duration_seconds(job.id, job.claim_id)
     if job.status is JobStatus.SUCCEEDED:
         view.result_url = str(
             request.url_for("download_conversion", job_id=job_id).path
