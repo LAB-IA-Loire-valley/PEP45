@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Icon } from "../components/Icon";
 import { ProcessingAnimation } from "./ProcessingAnimation";
+import { duration } from "./TaskProgress";
 import { ReviewPanel } from "../review/ReviewPanel";
 import { validatePdf, type AdaptationJob } from "../api";
 import { DownloadMenu } from "../components/DownloadMenu";
@@ -53,6 +54,9 @@ export function JobList({
                 <p className="job-details">
                   {[
                     profileName,
+                    job?.duration_seconds != null
+                      ? "Durée " + duration(job.duration_seconds)
+                      : null,
                     createdAt
                       ? new Date(createdAt * 1000).toLocaleString("fr-FR", {
                           dateStyle: "short",

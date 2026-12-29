@@ -1,6 +1,17 @@
 from uuid import uuid4
 
+import pytest
+from sqlalchemy import delete
+
 from src.adapters.storage.job_files import JobFiles
+from src.adapters.storage.jobs import jobs
+
+
+@pytest.fixture(autouse=True)
+def isolate_jobs(client):
+    yield
+    with client.app.state.jobs.engine.begin() as conn:
+        conn.execute(delete(jobs))
 
 
 def test_fonts_catalogue_is_sorted_and_has_builtin_fonts(client):
@@ -62,9 +73,9 @@ def test_worker_reports_actual_reader_calls(
     events = []
     original = files.write_progress
 
-    def record(*args):
+    def record(*args, **kwargs):
         events.append(args[2])
-        original(*args)
+        original(*args, **kwargs)
 
     monkeypatch.setattr(files, "write_progress", record)
 
@@ -92,10 +103,55 @@ def test_worker_reports_actual_reader_calls(
         < events.index("preview")
     )
     assert state["progress"] is None
+    assert state["duration_seconds"] >= 0
     assert (
         Document(BytesIO(client.get(state["result_url"]).content)).paragraphs[0].text
         == "Lis."
     )
+
+
+def test_selected_pages_count_only_completed_pages_and_keep_the_duration(
+    client, profile_settings, tmp_path, monkeypatch
+):
+    from ocr_samples import build_scan
+
+    from src.domain.ocr import OcrPage, OcrWord
+    from src.worker.main import process_next_job
+
+    files = JobFiles(tmp_path)
+    client.app.state.job_files = files
+    profile = client.post("/profiles", json=profile_settings).json()
+    response = client.post(
+        "/adaptations/jobs",
+        data={"profile_id": profile["id"], "pages": "1,3"},
+        files={"document": ("manuel.pdf", build_scan(page_count=3))},
+    )
+    url = response.headers["Location"]
+    before = client.get(url).json()
+    snapshots = []
+
+    def read_page(image, number, width):
+        snapshots.append(client.get(url).json()["progress"])
+        return OcrPage(number, ((OcrWord("Lis.", False),),))
+
+    def render(*args, **kwargs):
+        snapshots.append(client.get(url).json()["progress"])
+        return (["Lis.", "Lis."], "")
+
+    monkeypatch.setattr("src.adapters.review.document.render_document", render)
+    process_next_job(client.app.state.jobs, files, now=100, read_surya=read_page)
+    assert before["progress"] is None
+    assert before["duration_seconds"] is None
+    assert [
+        (p["stage"], p["page"], p["completed_pages"], p["total_pages"])
+        for p in snapshots
+    ] == [("ocr", 1, 0, 2), ("ocr", 3, 1, 2), ("preview", None, 2, 2)]
+    assert all(p["started_at"] == 100 for p in snapshots)
+    assert all(p["server_time"] >= p["started_at"] for p in snapshots)
+    result = client.get(url).json()
+    assert result["status"] == "succeeded"
+    assert result["duration_seconds"] >= 0
+    assert client.get(url).json()["duration_seconds"] == result["duration_seconds"]
 
 
 def test_source_thumbnail_is_available_before_result_and_checks_page(

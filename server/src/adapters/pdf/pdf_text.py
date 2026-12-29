@@ -152,6 +152,7 @@ def iter_pdf_pages(
     detect_columns: bool = False,
     include_source_labels: bool = False,
     on_page_size: Callable[[float, float], None] | None = None,
+    on_page_start: Callable[[int, int, int], None] | None = None,
 ) -> Iterator[tuple[str, ...] | OcrPage]:
     with _read_pdf(source) as reader:
         numbers = (
@@ -166,7 +167,9 @@ def iter_pdf_pages(
             if include_source_labels and "/PageLabels" in reader.root_object
             else ()
         )
-        for number in numbers:
+        for completed, number in enumerate(numbers):
+            if on_page_start is not None:
+                on_page_start(number, completed, len(numbers))
             source_page = _page_at(reader, number)
             if on_page_size is not None:
                 box = source_page.cropbox

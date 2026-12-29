@@ -69,12 +69,20 @@ export interface FontFamily {
 export interface JobProgress {
   stage: string;
   page: number | null;
+  started_at?: number | null;
+  server_time?: number;
+  total_pages?: number | null;
+  completed_pages?: number | null;
 }
 export type Format = "docx" | "pdf" | "xml" | "pptx";
 export interface Conversion {
   id: string;
   target: Format;
   status: JobStatus;
+  document_name: string;
+  source_format: "pdf" | "docx" | "xml";
+  result_name?: string | null;
+  duration_seconds?: number | null;
   result_url: string | null;
   error?: string | null;
   progress?: JobProgress | null;
@@ -99,6 +107,7 @@ export function listFonts(signal?: AbortSignal): Promise<FontFamily[]> {
 
 export interface AdaptationJob {
   progress?: JobProgress | null;
+  duration_seconds?: number | null;
   id: string;
   status: JobStatus;
   source_format: "pdf" | "docx" | "xml";

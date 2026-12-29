@@ -50,7 +50,7 @@ def _append_blocks(document, page, layouts):
         layouts.append(ExerciseLayout(page.number, page.paragraphs, elements, groups))
 
 
-def _pdf_document(source, read_surya, review_layout, progress, alerts):
+def _pdf_document(source, read_surya, review_layout, progress, alerts, on_page_start):
     document = Document()
     layouts = []
     bounds = []
@@ -85,7 +85,11 @@ def _pdf_document(source, read_surya, review_layout, progress, alerts):
             section.top_margin = section.bottom_margin = Pt(36)
 
         pages = iter_pdf_pages(
-            stream, recognize=visual, detect_columns=True, on_page_size=page_size
+            stream,
+            recognize=visual,
+            detect_columns=True,
+            on_page_size=page_size,
+            on_page_start=on_page_start,
         )
         for number, page in enumerate(pages, 1):
             progress("composition", number)
@@ -109,13 +113,14 @@ def _pdf_document(source, read_surya, review_layout, progress, alerts):
                 previous.getnext() if previous is not None else document.element.body[0]
             )
             bounds.append((number, first, document.element.body.sectPr.getprevious()))
+    progress("composition", completed_pages=len(bounds))
     mark_source_pages(document, bounds, {})
     mark_exercises(document, layouts, {})
     fit_native_content(document)
     return document
 
 
-def convert(claim, files, progress, *, read_surya, review_layout):
+def convert(claim, files, progress, *, read_surya, review_layout, on_page_start):
     source = files.source_path(claim.id, claim.source_format)
     result = files.result_path(claim.id, claim.claim_id)
     alerts = []
@@ -128,13 +133,16 @@ def convert(claim, files, progress, *, read_surya, review_layout):
             files._write(result.with_suffix(".pdf"), stream)
         return
     if claim.source_format is SourceFormat.PDF:
-        document = _pdf_document(source, read_surya, review_layout, progress, alerts)
+        document = _pdf_document(
+            source, read_surya, review_layout, progress, alerts, on_page_start
+        )
     elif claim.source_format is SourceFormat.XML:
         document = read_dtbook(source.read_bytes())
         fit_native_content(document)
     else:
         document = read_word(source.read_bytes())
-    progress("composition")
+    if claim.source_format is not SourceFormat.PDF:
+        progress("composition")
     if claim.target is TargetFormat.PPTX:
         content, overflow = export_powerpoint(document)
         if overflow:

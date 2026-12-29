@@ -9,6 +9,7 @@ import { DocumentPicker } from "../components/DocumentPicker";
 import { FormatIcon, formats } from "../components/DownloadMenu";
 import { Icon } from "../components/Icon";
 import { messageFrom } from "../jobs/useJobTracking";
+import { ConversionCard } from "./ConversionCard";
 
 const storageKey = "pep45-conversion";
 const descriptions = {
@@ -16,13 +17,6 @@ const descriptions = {
   pdf: "Mise en page fixe pour la lecture et l’impression.",
   xml: "DTBook 2005-3. Les images sont jointes dans un ZIP.",
   pptx: "Une diapositive par exercice. Les débordements sont signalés.",
-};
-const stages: Record<string, string> = {
-  extraction: "Lecture du document",
-  ocr: "Reconnaissance du texte avec Surya",
-  vision: "Analyse de la structure avec Qwen Vision",
-  composition: "Mise en page du fichier",
-  preview: "Rendu du PDF",
 };
 
 export function ConversionView() {
@@ -37,7 +31,6 @@ export function ConversionView() {
     !error &&
     (!job || job.status === "queued" || job.status === "running");
   const locked = submitting || active;
-  const format = formats.find((item) => item.id === (job?.target ?? target))!;
 
   useEffect(() => {
     if (!active || !id) return;
@@ -69,6 +62,12 @@ export function ConversionView() {
     sessionStorage.removeItem(storageKey);
   }
 
+  function newConversion() {
+    resetResult();
+    setFile(null);
+    setTarget("pdf");
+  }
+
   async function submit() {
     if (!file || locked) return;
     resetResult();
@@ -83,6 +82,19 @@ export function ConversionView() {
     } finally {
       setSubmitting(false);
     }
+  }
+
+  if (id || submitting) {
+    return (
+      <ConversionCard
+        job={job}
+        file={file}
+        target={target}
+        error={error}
+        onRetry={() => setError("")}
+        onReset={newConversion}
+      />
+    );
   }
 
   return (
@@ -144,51 +156,19 @@ export function ConversionView() {
         </fieldset>
       </div>
       <div className="conversion-footer">
-        <div>
-          {locked && (
-            <p role="status">
-              {job?.progress
-                ? stages[job.progress.stage]
-                : "Conversion en attente"}
-              {job?.progress?.page && ` · Page ${job.progress.page}`}
-            </p>
-          )}
-          {job?.status === "succeeded" && (
-            <p role="status">Conversion terminée</p>
-          )}
-          {(error || job?.error) && (
-            <p role="alert" className="form-error">
-              {error || job?.error}
-            </p>
-          )}
-          {job?.alerts.map((alert) => (
-            <p role="alert" key={alert} className="download-notice">
-              {alert}
-            </p>
-          ))}
-        </div>
-        {job?.result_url ? (
-          <a className="primary-button" href={"/api" + job.result_url}>
-            <Icon name="download" size={18} /> Télécharger {format.label}
-          </a>
-        ) : error && id ? (
-          <button
-            type="button"
-            className="secondary-button"
-            onClick={() => setError("")}
-          >
-            Réessayer le suivi
-          </button>
-        ) : (
-          <button
-            type="button"
-            disabled={!file || locked}
-            className="primary-button"
-            onClick={() => void submit()}
-          >
-            <Icon name="convert" size={18} /> Convertir
-          </button>
+        {error && (
+          <p role="alert" className="form-error">
+            {error}
+          </p>
         )}
+        <button
+          type="button"
+          disabled={!file || locked}
+          className="primary-button"
+          onClick={() => void submit()}
+        >
+          <Icon name="convert" size={18} /> Convertir
+        </button>
       </div>
     </section>
   );

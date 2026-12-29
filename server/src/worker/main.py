@@ -80,8 +80,20 @@ def process_next_job(
     if claim is None:
         return False
 
-    def progress(stage, page=None):
-        files.write_progress(claim.id, claim.claim_id, stage, page)
+    counts = {}
+
+    def progress(stage, page=None, **details):
+        counts.update(details)
+        files.write_progress(
+            claim.id, claim.claim_id, stage, page, started_at=started_at, **counts
+        )
+
+    def start_page(number, completed, total):
+        progress("extraction", number, completed_pages=completed, total_pages=total)
+
+    def finish(*, error, review_pages=()):
+        progress("finished", finished_at=clock())
+        return queue.finish(claim, error=error, review_pages=review_pages)
 
     def traced(reader, stage):
         if reader is None:
@@ -101,16 +113,17 @@ def process_next_job(
                     claim,
                     files,
                     progress,
+                    on_page_start=start_page,
                     read_surya=traced(read_surya, "ocr"),
                     review_layout=traced(review_pdf_layout, "vision"),
                 )
             except (InvalidDocument, DocumentTooLarge, OcrError) as error:
-                queue.finish(claim, error=str(error)[:240])
+                finish(error=str(error)[:240])
             except Exception as error:
                 logger.exception("Conversion %s : %s", claim.id, type(error).__name__)
-                queue.finish(claim, error="Impossible de convertir ce document.")
+                finish(error="Impossible de convertir ce document.")
             else:
-                queue.finish(claim, error=None)
+                finish(error=None)
         return True
     review = Review(files.result_path(claim.id, claim.claim_id))
     processed = []
@@ -162,7 +175,6 @@ def process_next_job(
             if claim.source_format is SourceFormat.PDF:
 
                 def report_page(number, *, force_positioned=False):
-                    progress("extraction", number)
                     return recognize(number, force_positioned=force_positioned)
 
                 with (
@@ -187,6 +199,7 @@ def process_next_job(
                         positioned=positioned,
                         detect_columns=read_surya is not None,
                         include_source_labels=True,
+                        on_page_start=start_page,
                     )
                     output = formatter.format_text_pages(
                         track_pages(pages),
@@ -208,7 +221,10 @@ def process_next_job(
                 output = formatter.format_document(document, claim.profile)
             else:
                 output = formatter.format(source.read_bytes(), claim.profile)
-            progress("composition")
+            if processed:
+                progress("composition", completed_pages=len(processed))
+            else:
+                progress("composition")
             files.write_result(claim.id, claim.claim_id, output)
             if processed:
                 progress("preview")
@@ -254,12 +270,12 @@ def process_next_job(
             if review_alerts:
                 files.write_review_alerts(claim.id, claim.claim_id, review_alerts)
         except (InvalidDocument, DocumentTooLarge, OcrError) as error:
-            queue.finish(claim, error=str(error))
+            finish(error=str(error))
         except Exception as error:
             logger.exception("Adaptation %s : %s", claim.id, type(error).__name__)
-            queue.finish(claim, error="Impossible de produire le document adapté.")
+            finish(error="Impossible de produire le document adapté.")
         else:
-            if not queue.finish(claim, error=None, review_pages=tuple(review_pages)):
+            if not finish(error=None, review_pages=tuple(review_pages)):
                 files.result_path(claim.id, claim.claim_id).unlink(missing_ok=True)
     return True
 

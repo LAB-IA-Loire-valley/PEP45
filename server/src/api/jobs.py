@@ -38,6 +38,10 @@ router = APIRouter(prefix="/adaptations/jobs", tags=["adaptations"])
 class ProgressView(BaseModel):
     stage: str
     page: int | None = None
+    started_at: float | None = None
+    server_time: float = Field(default_factory=time)
+    completed_pages: int | None = None
+    total_pages: int | None = None
 
 
 class JobView(BaseModel):
@@ -56,6 +60,7 @@ class JobView(BaseModel):
     review_available: bool = False
     validated: bool = False
     progress: ProgressView | None = None
+    duration_seconds: int | None = None
 
 
 class PdfPreview(BaseModel):
@@ -244,6 +249,11 @@ def get_adaptation_job(job_id: UUID, request: Request) -> JobView:
         ),
         progress=request.app.state.job_files.read_progress(job.id, job.claim_id)
         if job.status == JobStatus.RUNNING
+        else None,
+        duration_seconds=request.app.state.job_files.duration_seconds(
+            job.id, job.claim_id
+        )
+        if job.status in (JobStatus.SUCCEEDED, JobStatus.FAILED)
         else None,
     )
 
