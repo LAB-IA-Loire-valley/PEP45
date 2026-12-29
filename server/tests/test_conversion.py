@@ -5,6 +5,7 @@ import pytest
 from docx import Document
 from ocr_samples import build_scan
 from pdf_samples import build_pdf
+from PIL import Image
 from pptx import Presentation
 from pypdf import PdfReader, PdfWriter
 from sqlalchemy import delete
@@ -55,6 +56,32 @@ def test_word_to_dtbook_without_adaptation(client):
         read_dtbook(result.content).paragraphs[0].text
         == "Recopie cette consigne telle quelle."
     )
+
+
+def test_conversion_recovers_the_file_names_and_duration_after_reload(client):
+    doc = Document()
+    image = BytesIO()
+    Image.new("RGB", (40, 20), "blue").save(image, "PNG")
+    doc.add_picture(image)
+    source = BytesIO()
+    doc.save(source)
+    response = client.post(
+        "/conversions",
+        data={"target": "xml"},
+        files={"document": ("Leçon 1.docx", source.getvalue())},
+    )
+    url = response.headers["location"]
+    queued = client.get(url).json()
+    assert queued["document_name"] == "Leçon 1.docx"
+    assert queued["source_format"] == "docx"
+    assert queued["duration_seconds"] is None
+    app = client.app.state
+    assert process_next_job(app.jobs, app.job_files)
+    result = client.get(url).json()
+    assert result["result_name"] == "Leçon 1.zip"
+    assert result["duration_seconds"] >= 0
+    assert result["progress"] is None
+    assert client.get(result["result_url"]).status_code == 200
 
 
 def test_dtbook_to_powerpoint_keeps_exercises(client):

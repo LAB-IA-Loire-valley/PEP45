@@ -383,6 +383,8 @@ it("converts an imported document without choosing a profile", async () => {
   vi.mocked(api.createConversion).mockResolvedValue({
     id: "conversion-1",
     target: "pptx",
+    document_name: "Mesures.xml",
+    source_format: "xml",
     status: "queued",
     result_url: null,
     alerts: [],
@@ -390,6 +392,10 @@ it("converts an imported document without choosing a profile", async () => {
   vi.mocked(api.fetchConversion).mockResolvedValue({
     id: "conversion-1",
     target: "pptx",
+    document_name: "Mesures.xml",
+    source_format: "xml",
+    result_name: "Mesures.pptx",
+    duration_seconds: 18,
     status: "succeeded",
     result_url: "/conversions/conversion-1/result",
     alerts: ["Vérifiez la diapositive 2."],
@@ -415,6 +421,65 @@ it("converts an imported document without choosing a profile", async () => {
     ),
   ).toBe("/api/conversions/conversion-1/result");
   expect(screen.getByText("Vérifiez la diapositive 2.")).toBeTruthy();
+  expect(screen.getByText("Mesures.pptx")).toBeTruthy();
+  expect(screen.getByText("00 min 18 s")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Nouvelle conversion" }));
+  expect(screen.getByLabelText(/choisir un fichier/i)).toBeTruthy();
+  expect(sessionStorage.getItem("pep45-conversion")).toBeNull();
+});
+
+it("restores a running conversion without a local file and shows its progress", async () => {
+  window.history.replaceState(null, "", "/#convertir");
+  sessionStorage.setItem("pep45-conversion", "conversion-2");
+  vi.mocked(api.fetchConversion).mockResolvedValue({
+    id: "conversion-2",
+    target: "docx",
+    status: "running",
+    document_name: "Manuel.pdf",
+    source_format: "pdf",
+    result_url: null,
+    alerts: [],
+    progress: {
+      stage: "ocr",
+      page: 4,
+      completed_pages: 3,
+      total_pages: 12,
+      started_at: Date.now() / 1000 - 20,
+    },
+  });
+  render(<Workspace />);
+  expect(await screen.findByText("Manuel.pdf")).toBeTruthy();
+  expect(screen.getByText("3 pages traitées sur 12")).toBeTruthy();
+  expect(screen.getByText("9 restantes")).toBeTruthy();
+  expect(screen.getByRole("progressbar").getAttribute("max")).toBe("12");
+  expect(screen.queryByLabelText(/choisir un fichier/i)).toBeNull();
+  expect(screen.getByText(/écoulées/)).toBeTruthy();
+});
+
+it("keeps the download accessible with a long list of conversion alerts", async () => {
+  window.history.replaceState(null, "", "/#convertir");
+  sessionStorage.setItem("pep45-conversion", "conversion-3");
+  vi.mocked(api.fetchConversion).mockResolvedValue({
+    id: "conversion-3",
+    target: "docx",
+    status: "succeeded",
+    document_name: "Manuel.pdf",
+    source_format: "pdf",
+    result_name: "Manuel.docx",
+    result_url: "/conversions/conversion-3/result",
+    alerts: ["Vérifier la page 1.", "Vérifier la page 3."],
+  });
+  render(<Workspace />);
+  const download = await screen.findByRole("link", {
+    name: "Télécharger Word",
+  });
+  const alerts = screen.getByText("2 alertes à vérifier");
+  expect(
+    download.compareDocumentPosition(alerts) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  await userEvent.click(alerts);
+  expect(screen.getByText("Vérifier la page 1.")).toBeTruthy();
+  expect(screen.getByText("Vérifier la page 3.")).toBeTruthy();
 });
 
 it("opens the profiles view and uses a profile in the current draft", async () => {
