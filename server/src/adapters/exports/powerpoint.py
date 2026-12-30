@@ -9,12 +9,12 @@ from pptx.dml.color import RGBColor
 from pptx.enum.text import MSO_AUTO_SIZE
 from pptx.util import Pt
 
+from src.adapters.reading.fonts import measurement_font
 from src.adapters.word.formatter import EXERCISE_STYLE, SECTION_STYLE, TITLE_STYLE
 from src.adapters.word.word_content import Picture, paragraph_parts, table_cells
 from src.adapters.word.word_exercises import read_marks
 from src.adapters.word.word_layout import exercise_starts
 from src.adapters.word.word_pagination import SOURCE_MARK
-from src.adapters.word.word_tables import _font
 
 PPTX_MEDIA_TYPE = (
     "application/vnd.openxmlformats-officedocument.presentationml.presentation"
@@ -72,7 +72,9 @@ def _height(parts, width):
     line_width = line_height = height = 0
     for run, text in parts:
         size = _size(run)
-        font = _font(run.font.name or "Arial", size, bool(run.bold), bool(run.italic))
+        font = measurement_font(
+            run.font.name or "Arial", size, bool(run.bold), bool(run.italic)
+        )
         for index, line in enumerate(text.split("\n")):
             if index:
                 height += line_height or size * 1.25

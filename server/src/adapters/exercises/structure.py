@@ -8,6 +8,7 @@ from PIL import Image
 
 from src.adapters.ai.ollama_layout import Block, _box
 from src.adapters.ai.surya_reader import _figure
+from src.adapters.exercises.visual_supports import preserve_framed_supports
 from src.adapters.pdf.pdf_heading import printed_footer_label
 from src.adapters.pdf.pdf_native import NativeLayer
 from src.adapters.reading.source_reading import (
@@ -656,10 +657,15 @@ def fuse_native(
                 len(result),
             )
             result.insert(offset, figure)
+        if any(words[i].box in native.symbols for i in remaining):
+            alerts.append(
+                "Pictogramme hors des zones reconnues. Vérifier sa présence et sa position."
+            )
         left = [
             words[i]
             for i in remaining
-            if not any(
+            if words[i].box not in native.symbols
+            and not any(
                 isinstance(b, SourceFigure) and _inside(words[i].box, b.box)
                 for b in result
             )
@@ -682,6 +688,7 @@ def fuse_native(
             )
             result.insert(offset, OcrParagraph(tuple(row)))
         _matching_support(result, raster, width_points, alerts)
+        preserve_framed_supports(result, raster, native, width_points, alerts)
     title = next(
         (b for b in result if isinstance(b, OcrParagraph) and b.role == "title"), None
     )

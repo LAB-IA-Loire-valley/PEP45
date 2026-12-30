@@ -2,7 +2,6 @@
 
 import re
 from copy import deepcopy
-from functools import lru_cache
 from itertools import groupby
 from math import ceil
 
@@ -15,9 +14,8 @@ from docx.table import Table
 from docx.text.hyperlink import Hyperlink
 from docx.text.paragraph import Paragraph
 from lxml.etree import _Element
-from PIL import ImageFont
 
-from src.adapters.reading.fonts import font_file
+from src.adapters.reading.fonts import measurement_font
 from src.adapters.word.word_layout import content_width, fit_table_width
 from src.domain.profiles import ProfileSettings
 
@@ -145,18 +143,6 @@ def _reflowable_grid(table: Table, columns: int) -> bool:
     )
 
 
-@lru_cache(maxsize=64)
-def _font(family: str, size: float, bold: bool, italic: bool):
-    path = font_file(family, bold, italic)
-    sample_size = round(4 * size)
-    try:
-        style = ("Bold" if bold else "") + ("Oblique" if italic else "")
-        fallback = f"DejaVuSans-{style}.ttf" if style else "DejaVuSans.ttf"
-        return ImageFont.truetype(path or fallback, sample_size)
-    except OSError:
-        return ImageFont.load_default(size=sample_size)
-
-
 def _paragraph_runs(paragraph):
     for item in paragraph.iter_inner_content():
         yield from item.runs if isinstance(item, Hyperlink) else (item,)
@@ -212,7 +198,7 @@ def _longest_word(paragraph, settings: ProfileSettings) -> int:
             (
                 start,
                 len(text),
-                _font(family, size, bold, italic),
+                measurement_font(family, size, bold, italic),
                 int(spacing[0]) if spacing else 0,
             )
         )

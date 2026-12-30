@@ -29,6 +29,7 @@ class NativeLayer:
     lines: tuple[tuple[OcrWord, ...], ...]
     raster_regions: tuple[SourceBox, ...]
     paths: tuple[SourceBox, ...] = ()
+    symbols: tuple[SourceBox, ...] = ()
 
 
 def read_native_layer(
@@ -42,6 +43,7 @@ def read_native_layer(
     words = []
     regions = []
     paths = []
+    symbols = []
     styled = []
     with closing(page.get_textpage()) as textpage:
         for item in page.get_objects(
@@ -93,6 +95,10 @@ def read_native_layer(
                         )
                     )
             else:
+                if len(text) == 1 and _font_family(item).lower().startswith(
+                    ("wingdings", "webdings")
+                ):
+                    symbols.append(box)
                 styled.append((OcrWord(text, False, box), item))
         ranges = {}
         if styled:
@@ -128,7 +134,19 @@ def read_native_layer(
             if not any(other != box and other.contains(box) for other in regions)
         ),
         tuple(paths),
+        tuple(symbols),
     )
+
+
+def _font_family(item) -> str:
+    font = raw.FPDFTextObj_GetFont(item.raw)
+    if font:
+        length_needed = raw.FPDFFont_GetFamilyName(font, None, 0)
+        if 0 < length_needed <= 512:
+            buffer = create_string_buffer(length_needed)
+            raw.FPDFFont_GetFamilyName(font, buffer, length_needed)
+            return buffer.value.decode(errors="replace").rsplit("+", 1)[-1]
+    return ""
 
 
 def _source_style(item, length):
@@ -143,16 +161,8 @@ def _source_style(item, length):
         rgb = red.value, green.value, blue.value
         if max(rgb) - min(rgb) >= 16 or 65 <= max(rgb) < 225:
             color = "%02X%02X%02X" % rgb
-    family = None
-    font = raw.FPDFTextObj_GetFont(item.raw)
-    if font:
-        length_needed = raw.FPDFFont_GetFamilyName(font, None, 0)
-        if 0 < length_needed <= 512:
-            buffer = create_string_buffer(length_needed)
-            raw.FPDFFont_GetFamilyName(font, buffer, length_needed)
-            name = buffer.value.decode(errors="replace").rsplit("+", 1)[-1]
-            if script_family(name):
-                family = name
+    name = _font_family(item)
+    family = name if script_family(name) else None
     return SourceSpan(0, length, color, family) if color or family else None
 
 
