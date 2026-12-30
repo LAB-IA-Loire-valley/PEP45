@@ -1,0 +1,14 @@
+name: Recette serveur
+
+on:
+  push:
+    branches: [dev, main]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    uses: ./.github/workflows/backend.yml
+  client:
+    uses: ./.github/workflows/client.yml

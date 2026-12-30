@@ -1,7 +1,9 @@
 name: Client
 
 on:
+  workflow_call:
   push:
+    branches-ignore: [dev, main]
     paths: ["client/**", ".github/workflows/client.yml"]
   pull_request:
     paths: ["client/**", ".github/workflows/client.yml"]
