@@ -18,7 +18,10 @@ from docx.text.paragraph import Paragraph
 from docx.text.run import Run
 from lxml.etree import XMLSyntaxError
 
+from src.adapters.ai.ollama_layout import _box
 from src.adapters.exercises.structure import PROBLEM
+from src.adapters.exercises.visual_supports import visual_rows
+from src.adapters.reading.fonts import measurement_font
 from src.adapters.reading.reading_aids import (
     ReadingAnalysisUnavailable,
     apply_reading_aids,
@@ -364,6 +367,21 @@ def _create_pedagogical_styles(document, settings):
     document.styles[SECTION_STYLE].font.color.rgb = RGBColor.from_string("0070C0")
 
 
+def _row_scale(row, settings, section):
+    labels = [
+        " " + " ".join(w.text for w in block.words) + " "
+        for block in row
+        if isinstance(block, OcrParagraph)
+    ]
+    text = "".join(labels)
+    font = measurement_font(settings.font, settings.font_size, settings.bold, False)
+    width = font.getlength(text.upper() if settings.uppercase else text) / 4
+    width += len(text) * (settings.letter_spacing or 0)
+    available = content_width(section).pt - width - 2
+    pictures = sum(b.width_points for b in row if isinstance(b, SourceFigure))
+    return min(1, available / pictures) if pictures else 0
+
+
 def _append_structured_page(
     document: WordDocument,
     page: OcrPage,
@@ -403,7 +421,46 @@ def _append_structured_page(
             if isinstance(blocks[group.start], OcrParagraph)
             and blocks[group.start].role == "section"
         }
+    preamble_end = groups[0].begin if groups else len(blocks)
+    rows = {
+        start: end
+        for start, end in visual_rows(blocks)
+        if end <= preamble_end
+        or (
+            all(
+                isinstance(b, SourceFigure) or b.role == "caption"
+                for b in blocks[start:end]
+            )
+            and any(group.start < start and end <= group.end for group in groups)
+        )
+    }
+    scales = {
+        start: _row_scale(blocks[start:end], settings, document.sections[-1])
+        for start, end in rows.items()
+    }
+    row_end = 0
     for index, content in enumerate(blocks):
+        if index < row_end:
+            continue
+        if index in rows and scales[index] > 0:
+            row_end = rows[index]
+            row = sorted(blocks[index:row_end], key=lambda block: _box(block).left)
+            paragraph = document.add_paragraph()
+            paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            paragraph.paragraph_format.keep_together = True
+            paragraph.paragraph_format.keep_with_next = (
+                row_end == preamble_end and bool(groups) or row_end - 1 in joined
+            )
+            for block in row:
+                if isinstance(block, SourceFigure):
+                    _append_picture(document, paragraph, block, scale=scales[index])
+                elif isinstance(block, OcrParagraph):
+                    paragraph.add_run(" ")
+                    _append_words(paragraph, block.words, settings)
+                    paragraph.add_run(" ")
+            elements.extend([paragraph._p] * len(row))
+            previous = paragraph
+            continue
         force_break = index in breaks
         if isinstance(content, OcrTable):
             if force_break:
@@ -425,7 +482,9 @@ def _append_structured_page(
                 if maximum is not None:
                     planned_breaks.append((paragraph, False))
             _append_picture(document, paragraph, content)
-            paragraph.paragraph_format.keep_with_next = index in joined
+            paragraph.paragraph_format.keep_with_next = index in joined or (
+                index + 1 == preamble_end and bool(groups)
+            )
             paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
             elements.append(paragraph._p)
             previous = paragraph
@@ -596,10 +655,14 @@ def _append_ocr_content(
 
 
 def _append_picture(
-    document: WordDocument, paragraph: Paragraph, figure: SourceFigure
+    document: WordDocument,
+    paragraph: Paragraph,
+    figure: SourceFigure,
+    *,
+    scale: float = 1,
 ) -> None:
     section = document.sections[-1]
-    picture_width = min(content_width(section), Pt(figure.width_points))
+    picture_width = min(content_width(section), Pt(figure.width_points * scale))
     paragraph.add_run().add_picture(BytesIO(figure.png), width=picture_width)
 
 

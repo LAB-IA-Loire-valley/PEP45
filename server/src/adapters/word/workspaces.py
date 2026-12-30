@@ -10,8 +10,8 @@ from docx.shared import Mm
 from docx.text.paragraph import Paragraph
 from docx.text.run import Run
 
+from src.adapters.reading.fonts import measurement_font
 from src.adapters.word.word_pagination import bookmark_ids, mark_boundary
-from src.adapters.word.word_tables import _font
 from src.domain.ocr import OcrParagraph, SourceFigure
 
 TRACE = re.compile(
@@ -76,7 +76,7 @@ def _reserve_blank(paragraph, match, settings, name, ids):
     if not blank_runs or last is None:
         return
     blank = match["blank"]
-    font = _font(settings.font, settings.font_size, settings.bold, False)
+    font = measurement_font(settings.font, settings.font_size, settings.bold, False)
     natural = font.getlength(blank) / 4
     minimum = max(Mm(25).pt, settings.font_size * 3.5)
     if 0 < natural < minimum:

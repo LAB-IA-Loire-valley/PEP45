@@ -4,6 +4,8 @@ import subprocess
 from dataclasses import dataclass
 from functools import lru_cache
 
+from PIL import ImageFont
+
 
 @lru_cache(maxsize=1)
 def list_fonts():
@@ -72,3 +74,16 @@ def resolve_font(
 def font_file(family: str, bold: bool, italic: bool = False) -> str | None:
     match = resolve_font(family, bold, italic)
     return match.path if match else None
+
+
+@lru_cache(maxsize=64)
+def measurement_font(family: str, size: float, bold: bool, italic: bool):
+    """Measure at four pixels per point for Word layout."""
+    path = font_file(family, bold, italic)
+    sample_size = round(4 * size)
+    try:
+        style = ("Bold" if bold else "") + ("Oblique" if italic else "")
+        fallback = f"DejaVuSans-{style}.ttf" if style else "DejaVuSans.ttf"
+        return ImageFont.truetype(path or fallback, sample_size)
+    except OSError:
+        return ImageFont.load_default(size=sample_size)
