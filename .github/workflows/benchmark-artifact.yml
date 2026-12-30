@@ -1,0 +1,101 @@
+name: Rapport du benchmark
+run-name: Rapport du benchmark · ${{ inputs.branche }} · ${{ inputs.revision }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Commit testé
+        required: true
+        type: string
+      branche:
+        description: Branche testée
+        required: true
+        type: choice
+        options: [dev, main]
+      ci:
+        description: Identifiant du workflow de recette
+        required: true
+        type: string
+      duree_s:
+        description: Durée totale en secondes
+        required: true
+        type: string
+      profils:
+        description: Profils terminés
+        required: true
+        type: string
+      pages_pdf:
+        description: Nombre de pages PDF produites
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  rapport:
+    if: github.actor == 'NathanBourdere' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Vérifier la révision et produire le rapport agrégé
+        run: |
+          python3 - <<'PY'
+          import csv
+          import json
+          import os
+          import re
+          from pathlib import Path
+          from urllib.request import urlopen
+
+          data = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["inputs"]
+          if set(data) != {"revision", "branche", "ci", "duree_s", "profils", "pages_pdf"}:
+              raise SystemExit("Champs inattendus.")
+          sha, branch = data["revision"], data["branche"]
+          if not re.fullmatch(r"[a-f0-9]{40}", sha) or branch not in ("dev", "main"):
+              raise SystemExit("Révision invalide.")
+          for key, limit in (("ci", 10**18), ("duree_s", 86400), ("profils", 10), ("pages_pdf", 1000000)):
+              if not re.fullmatch(r"[1-9][0-9]{0,17}", data[key]) or int(data[key]) > limit:
+                  raise SystemExit("Mesure invalide.")
+          if data["profils"] != "10":
+              raise SystemExit("Recette incomplète.")
+          repo = os.environ["GITHUB_REPOSITORY"]
+          ci_id = int(data["ci"])
+          with urlopen(f"https://api.github.com/repos/{repo}/actions/runs/{ci_id}", timeout=15) as response:
+              run = json.load(response)
+          if (
+              run["head_sha"] != sha or run["head_branch"] != branch
+              or run["path"] != ".github/workflows/benchmark.yml"
+              or run["event"] != "push" or run["conclusion"] != "success"
+              or run["actor"]["login"] != "NathanBourdere"
+              or run["head_repository"]["full_name"] != repo
+          ):
+              raise SystemExit("Recette CI non confirmée.")
+          report = {
+              "revision": sha,
+              "branche": branch,
+              "ci": f"https://github.com/{repo}/actions/runs/{ci_id}",
+              "duree_s": int(data["duree_s"]),
+              "profils": int(data["profils"]),
+              "pages_pdf": int(data["pages_pdf"]),
+          }
+          Path("rapport.json").write_text(json.dumps(report, indent=2) + "\n")
+          with open("rapport.csv", "w", newline="") as file:
+              writer = csv.DictWriter(file, fieldnames=report.keys())
+              writer.writeheader()
+              writer.writerow(report)
+          minutes, seconds = divmod(report["duree_s"], 60)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              summary.write(f"## Benchmark de `{branch}` · `{sha[:7]}`\n\n")
+              summary.write(f"**10 profils sur 10** · {minutes} min {seconds:02d} s · {report['pages_pdf']} pages PDF\n\n")
+              summary.write(f"[Contrôles CI de la révision]({report['ci']})\n")
+          PY
+      - name: Conserver le rapport pendant 30 jours
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: benchmark-${{ inputs.branche }}-${{ inputs.revision }}
+          path: |
+            rapport.json
+            rapport.csv
+          if-no-files-found: error
+          retention-days: 30

@@ -24,7 +24,18 @@ Le processus de recette dispose d’une base SQLite neuve et d’un dossier de t
 
 Un verrou sérialise les benchmarks. Une révision produit un seul état dans `<branche>-<sha>.json`. Un échec ou une interruption demande une vérification avant toute reprise. Le détail reste dans `runs/<branche>-<sha>/recette.log` et le rapport dans `runs/<branche>-<sha>/resultats/rapport.json`. Le rapport indique les durées, les appels aux adaptateurs, les reprises, la pagination, les tableaux, les images, les polices et les alertes. Pour chaque cas, les champs `dossier`, `word` et `pdf` permettent de retrouver les livrables dans `resultats/taches/`. La mémoire relevée est le pic du processus Python du worker. Les modèles et LibreOffice ont leurs propres processus.
 
-Le rapport confirme la production et l’ouverture des fichiers, avec les pages source attendues. La qualité pédagogique et le temps de retouche se mesurent avec les transcripteurs. Les documents, les profils et les rapports restent sur le serveur. Le script ne publie aucun artefact sur GitHub. La rétention est locale et l’espace disponible doit être suivi.
+Le rapport confirme la production et l’ouverture des fichiers, avec les pages source attendues. La qualité pédagogique et le temps de retouche se mesurent avec les transcripteurs. Les documents, les profils et les rapports détaillés restent sur le serveur. La rétention est locale et l’espace disponible doit être suivi.
+
+## Publier le rapport agrégé dans GitHub Actions
+
+Le workflow **Rapport du benchmark** doit être présent sur la branche par défaut `main`. Il vérifie l’identité de l’émetteur, le commit, la branche et le succès de la CI d’origine. La page du run présente le nombre de profils terminés, la durée totale, les pages PDF et un lien vers la CI. L’artefact contient `rapport.csv` et `rapport.json` pendant 30 jours. Le dépôt étant public, ces données sont accessibles aux utilisateurs connectés à GitHub.
+
+1. Installer `ci.py` et `artifact.py` ensemble dans le répertoire privé du cron. Conserver les permissions du répertoire et du fichier `.env`.
+2. Créer un jeton GitHub à permissions fines pour le seul dépôt PEP45, avec **Actions** en lecture et écriture. Ajouter `GITHUB_TOKEN` au fichier `.env` du serveur après intégration du workflow dans `main`. Le jeton est lu par le contrôleur et retiré des réglages transmis au bac à sable.
+3. Le prochain passage du cron traite les révisions éligibles terminées, y compris les résultats existants dans la fenêtre de consultation. Sans jeton, seul le benchmark local s’exécute. Le fichier `runs/<branche>-<sha>/publication.json` identifie la demande. L’état `dispatched` signifie que GitHub a accepté le déclenchement. Contrôler le succès du run et l’artefact dans **Actions**.
+4. Si l’état reste `pending`, vérifier les exécutions GitHub avant de relancer. Ce marqueur évite une double publication après une réponse perdue. Un échec de publication ne relance pas le traitement des documents.
+
+Le filtre transmet uniquement la révision, la branche, l’identifiant CI, la durée en secondes, le nombre de profils et le total des pages PDF. Les noms, chemins, empreintes des fichiers, alertes et journaux restent privés.
 
 ## Vérifier la première exécution automatique
 
