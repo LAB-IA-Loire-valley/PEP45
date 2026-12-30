@@ -20,6 +20,8 @@ Mis à jour le 30 décembre 2026. Les repères et consignes (priorité 1) sont i
 
 ## Objectif et périmètre
 
+**Préconisation matérielle pour PLANET**. Le [dossier de spécification](materiel/PEP45-dossier-materiel.pdf) et le [guide des composants](materiel/PEP45-guide-composants.pdf) détaillent le PC dédié proposé pour PLANET, son coût indicatif et les conditions d’usage interne. Les versions Word et PDF sont disponibles dans `docs/materiel/`. Le benchmark serveur de `46e9c10` a traité dix cas en 12 min 47 s. Un relevé ponctuel de 24,6 Gio de mémoire vidéo occupée motive l’essai d’une carte de 32 Go. Le pic sur un manuel long, le délai en charge partagée et la qualité sur la station proposée restent à mesurer avant achat. Les deux exports ont été vérifiés pour la pagination, les tableaux et les liens.
+
 PEP45 est un **progiciel métier d’aide à la transcription et à l’adaptation de documents** pour PLANET, aux PEP du Loiret. Il est accessible depuis un navigateur, avec les documents, la base et les modèles hébergés localement. Le transcripteur importe le brut, applique un profil, relit la première version, la corrige si nécessaire et valide le résultat avant de le remettre à l’élève.
 
 L’adaptation doit préserver le sens et l’usage des exercices. Consignes, nombres, figures, légendes, tableaux et zones de réponse doivent rester associés et utilisables avec les réglages du profil. Les adaptations humaines du corpus servent de référence pour la recette. Le transcripteur garde la validation finale, et l’objectif est de réduire son temps de retouche.
