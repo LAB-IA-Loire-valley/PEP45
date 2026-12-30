@@ -1,4 +1,4 @@
-"""Private, read-only poller for successful GitHub pushes."""
+"""Private poller for successful GitHub pushes and aggregate publication."""
 
 import fcntl
 import json
@@ -45,19 +45,22 @@ def load_settings(path):
         key, sep, value = line.partition("=")
         if (
             not sep
-            or key not in SETTINGS
+            or key not in SETTINGS | {"GITHUB_TOKEN"}
             or key in values
             or not re.fullmatch(r"[a-zA-Z0-9_./:+-]+", value)
         ):
             raise ValueError("Paramètre de recette invalide.")
-        if key.endswith("_PORT"):
+        if key == "GITHUB_TOKEN":
+            if not re.fullmatch(r"github_pat_[a-zA-Z0-9_]+", value):
+                raise ValueError("Jeton de publication invalide.")
+        elif key.endswith("_PORT"):
             if not value.isdecimal() or not 1 <= int(value) <= 65535:
                 raise ValueError("Port local invalide.")
         elif key != "QWEN_MODEL":
             if not Path(value).is_absolute() or ".." in Path(value).parts:
                 raise ValueError("Chemin de recette invalide.")
         values[key] = value
-    if values.keys() != SETTINGS:
+    if values.keys() - {"GITHUB_TOKEN"} != SETTINGS:
         raise ValueError("Configuration de recette incomplète.")
     return values
 
@@ -94,7 +97,7 @@ def engines_ready(settings, read=local_json):
         return False
 
 
-def run_locked(root, runs, benchmark, *, ready=None):
+def run_locked(root, runs, benchmark, *, ready=None, publish=None):
     with (root / "benchmark.lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -106,6 +109,8 @@ def run_locked(root, runs, benchmark, *, ready=None):
             key = f"{run['head_branch']}-{run['head_sha']}"
             receipt = root / f"{key}.json"
             if receipt.exists():
+                if publish is not None:
+                    publish(key)
                 continue
             if ready is not None and not ready():
                 print(
@@ -126,6 +131,8 @@ def run_locked(root, runs, benchmark, *, ready=None):
             temporary = receipt.with_suffix(".tmp")
             temporary.write_text(json.dumps(status))
             temporary.replace(receipt)
+            if publish is not None and status["status"] == "completed":
+                publish(key)
     return True
 
 
@@ -194,6 +201,7 @@ def checkout(root, run, destination):
 
 
 def main():
+    from artifact import dispatch, publish
     from sandbox import run_isolated
 
     os.umask(0o077)
@@ -201,6 +209,16 @@ def main():
     if root.stat().st_uid != os.getuid() or root.stat().st_mode & 0o077:
         raise ValueError("Le dossier de recette doit être privé.")
     settings = load_settings(root / ".env")
+    token = settings.pop("GITHUB_TOKEN", None)
+
+    def publish_result(key):
+        try:
+            publish(root, key, lambda inputs: dispatch(inputs, token))
+        except Exception as error:
+            print(
+                f"{key} · publication à vérifier ({type(error).__name__})",
+                file=sys.stderr,
+            )
 
     def benchmark(run):
         key = f"{run['head_branch']}-{run['head_sha']}"
@@ -209,7 +227,13 @@ def main():
         checkout(root, run, folder / "source")
         run_isolated(settings, folder, key)
 
-    run_locked(root, recent_runs(), benchmark, ready=lambda: engines_ready(settings))
+    run_locked(
+        root,
+        recent_runs(),
+        benchmark,
+        ready=lambda: engines_ready(settings),
+        publish=publish_result if token else None,
+    )
 
 
 if __name__ == "__main__":
