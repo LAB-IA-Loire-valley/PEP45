@@ -18,6 +18,7 @@ from src.adapters.reading.source_reading import (
     read_raster_styles,
     slice_spans,
 )
+from src.adapters.reading.spacing import reconcile_spaces
 from src.domain.ocr import (
     Exercise,
     OcrPage,
@@ -123,17 +124,15 @@ def _fluence_counters(zones, boxes, words, remaining):
     return counters
 
 
-def _phrase(words: list[OcrWord], hint: str) -> str:
-    text = " ".join(word.text for row in _rows(words) for word in row)
+def _phrase(words: list[OcrWord], hint: str, *, partial_word=False) -> str:
+    rows = _rows(words)
+    text = " ".join(word.text for row in rows for word in row)
     text = re.sub(r"\[\s*([^\]]*?)\s*\]", r"[\1]", text)
     text = re.sub(r"\s+([,.\-])", r"\1", text)
 
-    def compact(value):
-        return "".join(value.split()).replace("’", "'")
-
-    if compact(text) == compact(hint):
-        letters = iter("".join(text.split()))
-        return "".join(" " if c.isspace() else next(letters) for c in hint)
+    if partial_word and "".join(text.split()) == "".join(hint.split()):
+        # A word cut off by a printed answer line can span multiple PDF fragments.
+        return hint
     return text
 
 
@@ -199,11 +198,11 @@ def fill_line(words, rules, hint):
         segment = [
             w for w in words if previous <= (w.box.left + w.box.right) / 2 < rule.left
         ]
-        parts.append(_phrase(segment, hints[len(parts)]))
+        parts.append(_phrase(segment, hints[len(parts)], partial_word=True))
         previous = rule.left
     tail = [w for w in words if (w.box.left + w.box.right) / 2 >= previous]
     return " ".join(chunk + " ________" for chunk in parts) + (
-        " " + _phrase(tail, hints[-1]) if tail else ""
+        " " + _phrase(tail, hints[-1], partial_word=True) if tail else ""
     )
 
 
@@ -582,10 +581,24 @@ def fuse_native(
                 and block.label == "Text"
                 and not any(BLANK.search(w.text) for w in items)
             ):
-                items.extend(OcrWord("________", False, r) for r in blanks)
-            text = _phrase(items, hint)
+                for rule in blanks:
+                    # The ink of a rule lies below the letters. Use the closest
+                    # text baseline when ordering it with its neighbours.
+                    line = min(items, key=lambda w: abs(w.box.bottom - rule.bottom)).box
+                    marker = SourceBox(rule.left, line.top, rule.right, line.bottom)
+                    items.append(OcrWord("________", False, marker))
+            text = _phrase(items, "")
+            if blanks and len(BLANK.findall(hint)) == len(BLANK.findall(text)):
+                # The visual reader can describe a printed line with dots.
+                # Compare the surrounding letters against the actual placeholders.
+                markers = iter(BLANK.findall(text))
+                hint = BLANK.sub(lambda _: next(markers), hint)
+            text, spacing_hint = reconcile_spaces(
+                text, hint, _rows(items), native.glyph_bounds
+            )
             if block.label == "Checkbox":
                 text = hint[0] + " " + text
+                spacing_hint = None
             if re.findall(r"\d+", text) != re.findall(r"\d+", hint):
                 alerts.append("Nombres à vérifier entre le PDF et la lecture visuelle.")
             role = block.role
@@ -605,7 +618,7 @@ def fuse_native(
                 w.source_spans for w in styled
             ):
                 alerts.append(REVIEW_SOURCE_INK)
-            result.append(OcrParagraph(styled, role, block.label))
+            result.append(OcrParagraph(styled, role, block.label, spacing_hint))
 
         if raster_blocks:
             sampled = read_raster_styles(

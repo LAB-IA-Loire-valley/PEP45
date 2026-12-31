@@ -66,6 +66,7 @@ class OcrParagraph:
         "body"
     )
     label: str = ""
+    spacing_hint: str | None = None
 
     @property
     def writing_grids(self) -> tuple[SourceBox, ...]:

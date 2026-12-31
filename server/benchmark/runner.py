@@ -86,6 +86,7 @@ def readers(calls):
         "review_pdf_page": counted("vision", vision),
         "review_pdf_layout": counted("vision", vision.classify_layout),
         "adapt_pdf_text": counted("texte", text),
+        "review_pdf_spacing": counted("espaces", text.resolve_spacing),
     }
 
 
