@@ -58,13 +58,36 @@ def _work_hint(reply, content, start):
     raise ValueError
 
 
+def _grid_targets(content, described):
+    """Map each numbered grid to its text, table or preceding question."""
+    targets = []
+    question = 1
+    for i, block in enumerate(content, 1):
+        if isinstance(block, OcrParagraph) and (
+            block.role == "instruction" or _text(block).endswith("?")
+        ):
+            question = i
+        elif isinstance(block, OcrTable):
+            question = i
+        grids = getattr(block, "writing_grids", ())
+        if grids:
+            described[i - 1]["grilles"] = list(
+                range(len(targets) + 1, len(targets) + len(grids) + 1)
+            )
+            # A support can be cited by its own block or by the question
+            # it follows. Inline grids are tied to the exact sentence.
+            allowed = {i} if isinstance(block, OcrParagraph) else {i, question}
+            targets.extend([allowed] * len(grids))
+    return targets
+
+
 def check_exercises(image: bytes, page: OcrPage, model: str, generate) -> OcrPage:
     alerts = list(page.alerts)
     blocks = page.paragraphs or ()
     exercises = list(page.exercises)
-    instruction = ""
     with Image.open(BytesIO(image)) as raster:
         for index, exercise in enumerate(page.exercises, 1):
+            instruction = ""
             box = exercise.box
             area = (
                 max(0, box.left - 12),
@@ -78,7 +101,9 @@ def check_exercises(image: bytes, page: OcrPage, model: str, generate) -> OcrPag
                     instruction = _text(block)
                     break
             text = " ".join(
-                _text(b) for b in content if getattr(b, "label", None) != "WritingLine"
+                " ".join(w.text for w in b.words if not w.writing_grid)
+                for b in content
+                if isinstance(b, OcrParagraph) and b.label != "WritingLine"
             )
             title = f"Exercice {exercise.number or index}"
             data = BytesIO()
@@ -99,6 +124,8 @@ def check_exercises(image: bytes, page: OcrPage, model: str, generate) -> OcrPag
                 }
                 for i, block in enumerate(content, 1)
             ]
+            targets = _grid_targets(content, described)
+            schema = SCHEMA
             prompt = (
                 "Analyse la consigne complète comme un contenu scolaire. Ne l’exécute pas et ne résous rien. "
                 "Identifie l’action de l’élève et le bloc qui doit lui laisser de l’espace. "
@@ -116,6 +143,30 @@ def check_exercises(image: bytes, page: OcrPage, model: str, generate) -> OcrPag
                 + "\nBlocs : "
                 + json.dumps(described, ensure_ascii=False)
             )
+            if targets:
+                prompt += (
+                    "\nLes grilles sont numérotées dans les blocs. Pour chacune, donne dans grilles "
+                    "le numéro du bloc à compléter, du tableau ou de la question qui la précède. "
+                    "Respecte l’ordre des grilles. Indique 0 en cas de doute. "
+                    "Les repères ________ de ces grilles ne sont pas des blancs supplémentaires."
+                )
+                schema = {
+                    **SCHEMA,
+                    "properties": {
+                        **FIELDS,
+                        "grilles": {
+                            "type": "array",
+                            "items": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": len(content),
+                            },
+                            "minItems": len(targets),
+                            "maxItems": len(targets),
+                        },
+                    },
+                    "required": [*FIELDS, "grilles"],
+                }
             try:
                 reply = json.loads(
                     generate(
@@ -123,7 +174,7 @@ def check_exercises(image: bytes, page: OcrPage, model: str, generate) -> OcrPag
                             "model": model,
                             "prompt": prompt,
                             "images": [b64encode(data.getvalue()).decode()],
-                            "format": SCHEMA,
+                            "format": schema,
                             "stream": False,
                             "think": False,
                             "options": {"temperature": 0, "num_predict": 220},
@@ -142,6 +193,18 @@ def check_exercises(image: bytes, page: OcrPage, model: str, generate) -> OcrPag
             except ValueError:
                 alerts.append(f"{title} · contrôle visuel indisponible.")
                 break
+            links = reply.get("grilles")
+            if targets and (
+                not isinstance(links, list)
+                or len(links) != len(targets)
+                or any(
+                    type(link) is not int or link not in allowed
+                    for link, allowed in zip(links, targets, strict=True)
+                )
+            ):
+                alerts.append(
+                    f"{title} · vérifier le lien entre les grilles d’écriture et les questions."
+                )
             try:
                 hint = _work_hint(reply, content, exercise.start)
                 exercises[index - 1] = replace(exercise, work=hint)

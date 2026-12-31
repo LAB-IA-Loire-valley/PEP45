@@ -47,6 +47,7 @@ class OcrWord:
     source_bold: bool | None = None
     source_underline: bool | None = None
     source_spans: tuple[SourceSpan, ...] = ()
+    writing_grid: "SourceFigure | None" = None
 
 
 @dataclass(frozen=True)
@@ -55,6 +56,7 @@ class SourceFigure:
     png: Base64Bytes
     width_points: float
     kind: Literal["figure", "formula", "answer", "table"] = "figure"
+    writing_grids: tuple[SourceBox, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -64,6 +66,10 @@ class OcrParagraph:
         "body"
     )
     label: str = ""
+
+    @property
+    def writing_grids(self) -> tuple[SourceBox, ...]:
+        return tuple(w.writing_grid.box for w in self.words if w.writing_grid)
 
 
 @dataclass(frozen=True)

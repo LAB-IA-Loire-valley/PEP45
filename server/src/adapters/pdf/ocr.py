@@ -14,6 +14,7 @@ from PIL import Image, ImageOps
 from pypdfium2 import PdfDocument, PdfiumError
 
 from src.adapters.exercises.structure import fuse_native, group_exercises
+from src.adapters.exercises.writing_spaces import preserve_writing_grids
 from src.adapters.pdf.column_layout import (
     reconstruct_columns,
     reconstruct_numbered_heading,
@@ -352,6 +353,26 @@ def recognize_pdf_page(
     return page
 
 
+def _recover_grids(page, rendered, native):
+    blocks = list(page.paragraphs or (OcrParagraph(row) for row in page.lines))
+    if page.paragraphs is None:
+        blocks.extend(page.figures)
+    alerts = list(page.alerts)
+    with Image.open(BytesIO(rendered.image)) as raster:
+        if not preserve_writing_grids(
+            blocks, raster, native, rendered.width_points, alerts
+        ):
+            return page
+    return replace(
+        page,
+        paragraphs=tuple(blocks),
+        figures=tuple(b for b in blocks if isinstance(b, SourceFigure)),
+        lines=tuple(b.words for b in blocks if isinstance(b, OcrParagraph)),
+        alerts=tuple(dict.fromkeys(alerts)),
+        needs_layout_review=page.needs_layout_review or bool(alerts),
+    )
+
+
 def _read_positioned_page(
     rendered: RenderedPage,
     native: NativeLayer,
@@ -363,7 +384,8 @@ def _read_positioned_page(
         try:
             page = read_surya(rendered.image, page_number, rendered.width_points)
             logger.info("Page %s : Surya en page entière.", page_number)
-            return group_exercises(read_raster_styles(page, rendered.image))
+            styled = read_raster_styles(page, rendered.image)
+            return group_exercises(_recover_grids(styled, rendered, native))
         except OcrError:
             logger.warning(
                 "Page %s : Surya indisponible, reprise par Tesseract.", page_number
@@ -413,7 +435,7 @@ def _read_positioned_page(
             )
     if not native.raster_regions:
         logger.info("Page %s : extraction PDF native.", page_number)
-        return base
+        return _recover_grids(base, rendered, native)
 
     scans = []
     with Image.open(BytesIO(rendered.image)) as raster:
@@ -438,7 +460,7 @@ def _read_positioned_page(
                 )
             scans.append((area, read_raster_styles(recognized, raster_bytes)))
     logger.info("Page %s : texte natif et %s zone(s) raster.", page_number, len(scans))
-    return merge_raster_regions(base, scans)
+    return _recover_grids(merge_raster_regions(base, scans), rendered, native)
 
 
 def _reconstruct_page(

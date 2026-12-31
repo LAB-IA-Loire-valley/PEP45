@@ -95,6 +95,7 @@ class OllamaInstructionAdapter:
             if (
                 isinstance(block, OcrParagraph)
                 and block.role == "instruction"
+                and not block.writing_grids
                 and not any(
                     word.uncertain or word.color is not None for word in block.words
                 )

@@ -67,6 +67,21 @@ Le contrôle visuel confond parfois cases et pointillés. Il peut aussi manquer 
 
 La première version couvre les réponses courtes et les tracés de cercle avec une mesure en cm ou en mm et un petit repère identifiable. Un espace de dessin sans dimensions explicites, une illustration complexe ou une consigne ambiguë peut demander une relecture. Les lignes ajoutées par le logiciel sont distinguées des blancs de l’image source.
 
+## Grilles d’écriture des PDF
+
+Le moteur cherche les lignes rapprochées et régulières du quadrillage sur la page rendue par PDFium. Il vérifie la présence de séparations verticales et écarte les zones contenant du texte. Il conserve les coordonnées et la largeur du support. Une grille incluse dans une illustration reste dans son cadre. Les autres sont insérées sous leur tableau ou entre les fragments de la phrase. Si l’association reste incertaine, le moteur conserve l’extrait à sa position dans le déroulé et demande une relecture.
+
+Qwen Vision reçoit les grilles numérotées avec les blocs de l’exercice dans l’appel de contrôle existant. Il indique le bloc concerné par chaque grille. Une réponse manquante ou incompatible avec les positions de la source déclenche une alerte. Le programme conserve les positions calculées. Après le rendu, il rapproche les signets Word des images du PDF et vérifie leur présence, leur largeur et leur emplacement. Une image répétée près d’une grille peut déclencher une alerte de doublon.
+
+1. Dans **Adapter**, choisir les deux pages physiques du PDF brut de Lucie avec son profil. Dans le Word, vérifier les trois grilles sous les tableaux de l’exercice 2. Les tableaux restent éditables.
+2. Sur la page imprimée 111, vérifier les quatre encadrés de l’exercice 4, puis les deux phrases de l’exercice 5 avec deux grilles chacune. L’exercice 6 conserve une grande grille. Les deux questions de l’exercice 7 gardent chacune leur espace, dont le premier à la suite de « C’est ».
+3. Dans **Relire**, corriger un mot de l’exercice 5 en conservant les deux repères `________` de la phrase. L’aperçu doit garder les deux grilles. La suppression d’un repère est refusée. Vérifier les 14 emplacements dans le PDF et les alertes sur les associations incertaines.
+4. Avec le profil de Florence, vérifier les cinq blancs avec leurs unités et les deux lignes ajoutées de la page physique 10. Avec celui de Paul, vérifier les réponses à compléter et la grille de l’exercice 6 sur la page physique 1.
+
+La détection vise les quadrillages réguliers à traits visibles. Les lignes simples et les pointillés suivent le traitement des blancs existant. Les grilles très pâles, incomplètes ou déformées par un scan peuvent nécessiter une intervention. Le contrôle par signets s’applique aux exercices identifiés. Sur une page sans exercice reconnu, le transcripteur vérifie le placement des extraits.
+
+Le 31 décembre 2026, sur les deux pages de Lucie, la RTX a produit cinq pages en 38,7 s avec Surya 2.5 et Qwen 4. Sur le PC, le premier passage avec Surya 2.5 et Qwen 3 VL 4B a duré 466,2 s avec un délai de 420 s par appel Surya. Les dernières corrections ont été vérifiées en recomposant les blocs enregistrés sur le PC. Les six pages obtenues contiennent les mêmes 14 grilles que le rendu serveur. Les trois grilles reconnues deux fois sur le PC sont conservées dans leur illustration. Le contrôle visuel de l’exercice 6 montre encore des mots accolés.
+
 ## Configuration de recette
 
 Les parcours d’adaptation sont à valider avec Surya 2.5 et Qwen actifs sur le serveur RTX. Contrôler dans les journaux les appels à Surya sur les scans et les pages complexes, à Qwen Vision pour l’interprétation et à Qwen texte lorsque le profil demande de rendre les consignes plus directes. Pour la recette de référence, désactiver le secours OCR en faisant pointer `PEP45_TESSERACT_BIN` vers une commande qui échoue explicitement. Consigner les appels réussis, les alertes et les vérifications du Word et du PDF final.
