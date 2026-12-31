@@ -1,6 +1,6 @@
 from contextlib import closing
 from ctypes import byref, c_uint, c_void_p, cast, create_string_buffer
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 from pypdfium2 import PdfBitmap, PdfiumError, PdfPage, raw
 from pypdfium2.raw import (
@@ -14,6 +14,7 @@ from pypdfium2.raw import (
 
 from src.adapters.pdf.pdf_source_emphasis import char_indexes, native_emphasis
 from src.adapters.reading.source_reading import script_family
+from src.adapters.reading.spacing import close_overlapping_letters
 from src.domain.ocr import (
     OcrPage,
     OcrParagraph,
@@ -30,6 +31,40 @@ class NativeLayer:
     raster_regions: tuple[SourceBox, ...]
     paths: tuple[SourceBox, ...] = ()
     symbols: tuple[SourceBox, ...] = ()
+    glyph_bounds: dict[OcrWord, tuple[tuple[int, int], ...]] = field(
+        default_factory=dict
+    )
+
+
+def _glyph_bounds(textpage, coordinates, lines, ranges):
+    """Keep transient ink positions only when the glyph sequence matches the word."""
+    bounds = {}
+    for line in lines:
+        for word in line:
+            if word not in ranges:
+                continue
+            start, end = ranges[word]
+            if end - start > 2 * len(word.text) + 8:
+                continue
+            letters = []
+            positions = []
+            try:
+                for index in range(start, end + 1):
+                    char = chr(raw.FPDFText_GetUnicode(textpage, index))
+                    if char.isspace():
+                        continue
+                    x1, bottom, x2, _ = textpage.get_charbox(index)
+                    left = coordinates.to_bitmap(x1, bottom)[0]
+                    right = coordinates.to_bitmap(x2, bottom)[0]
+                    if right <= left:
+                        break
+                    letters.append(char)
+                    positions.append((left, right))
+            except (PdfiumError, ValueError):
+                continue
+            if "".join(letters) == "".join(word.text.split()):
+                bounds[word] = tuple(positions)
+    return bounds
 
 
 def read_native_layer(
@@ -125,9 +160,17 @@ def read_native_layer(
                         offset = start + len(part.text)
                         ranges[part] = (glyphs[start][1], glyphs[offset - 1][1])
                     words.append(part)
+        lines = _lines(words, ranges)
+        glyph_bounds = _glyph_bounds(textpage, coordinates, lines, ranges)
+    corrected = {
+        word: close_overlapping_letters(word, glyphs)
+        for word, glyphs in glyph_bounds.items()
+    }
+    lines = tuple(tuple(corrected.get(word, word) for word in row) for row in lines)
+    glyph_bounds = {corrected[word]: glyphs for word, glyphs in glyph_bounds.items()}
     regions = tuple(sorted(set(regions), key=lambda box: (box.top, box.left)))
     return NativeLayer(
-        _lines(words, ranges),
+        lines,
         tuple(
             box
             for box in regions
@@ -135,6 +178,7 @@ def read_native_layer(
         ),
         tuple(paths),
         tuple(symbols),
+        glyph_bounds,
     )
 
 

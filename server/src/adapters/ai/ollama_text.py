@@ -6,6 +6,7 @@ from collections.abc import Callable
 from dataclasses import replace
 
 from src.adapters.ai.ollama_layout import _box
+from src.adapters.ai.ollama_spacing import resolve_spacing
 from src.adapters.reading.source_reading import REVIEW_SOURCE_INK, corrected_word
 from src.domain.ocr import OcrPage, OcrParagraph
 
@@ -87,6 +88,9 @@ class OllamaInstructionAdapter:
             raise ValueError("Choisis un modèle de texte installé localement.")
         self.model = model
         self.generate = generate
+
+    def resolve_spacing(self, page: OcrPage) -> OcrPage:
+        return resolve_spacing(page, self.model, self.generate)
 
     def __call__(self, page: OcrPage) -> OcrPage:
         blocks = list(page.paragraphs or ())

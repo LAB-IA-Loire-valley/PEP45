@@ -67,6 +67,7 @@ def process_next_job(
     review_pdf_layout: PageReview | None = None,
     read_surya: RasterReader | None = None,
     adapt_pdf_text: Callable[[OcrPage], OcrPage] | None = None,
+    review_pdf_spacing: Callable[[OcrPage], OcrPage] | None = None,
     review_dtbook_figure: FigureReviewer | None = None,
     read_dtbook_image: RasterReader | None = None,
 ) -> bool:
@@ -154,6 +155,22 @@ def process_next_job(
                 claim.selected_pages[ordinal - 1] if claim.selected_pages else ordinal
             )
             if isinstance(page, OcrPage):
+                if any(
+                    getattr(block, "spacing_hint", None)
+                    for block in page.paragraphs or ()
+                ):
+                    if review_pdf_spacing is not None:
+                        progress("language", page.number)
+                        page = review_pdf_spacing(page)
+                    else:
+                        page = replace(
+                            page,
+                            needs_layout_review=True,
+                            alerts=(
+                                *page.alerts,
+                                "Vérifier les espaces entre les mots.",
+                            ),
+                        )
                 if simplify:
                     if adapt_pdf_text is not None and review_pdf_layout is not None:
                         progress("language", page.number)
@@ -317,6 +334,9 @@ def main() -> None:
                     review_pdf_layout=review_pdf_layout,
                     read_surya=read_surya,
                     adapt_pdf_text=adapt_pdf_text,
+                    review_pdf_spacing=adapt_pdf_text.resolve_spacing
+                    if adapt_pdf_text
+                    else None,
                     review_dtbook_figure=review_dtbook_figure,
                     read_dtbook_image=read_surya.read_figure if read_surya else None,
                 ):
