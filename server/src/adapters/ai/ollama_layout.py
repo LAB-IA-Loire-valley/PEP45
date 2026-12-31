@@ -40,6 +40,8 @@ def _describe(index: int, block: Block, width: int, height: int) -> dict:
         result.update(
             type="texte", texte=" ".join(word.text for word in block.words)[:400]
         )
+    if isinstance(block, (OcrParagraph, SourceFigure)) and block.writing_grids:
+        result["grilles"] = len(block.writing_grids)
     bounds = _box(block)
     if bounds is not None:
         result["position"] = [
@@ -138,6 +140,7 @@ def classify_blocks(
             )
             and index not in attached
             and target < index
+            and not getattr(child, "writing_grids", ())
             and _stays_in_exercise(parent, child, blocks[target : index - 1])
         ):
             attachments.setdefault(target, []).append(index)

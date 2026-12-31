@@ -375,6 +375,36 @@ def image_of(path: Path, number: int, *, size: int = 1500) -> bytes:
             page.close()
 
 
+def _correct_paragraph(block, text):
+    if not block.writing_grids:
+        word, dropped = corrected_word(block.words, text)
+        return (word,), dropped
+    # Keep the original picture and its coordinates on both sides of each edit.
+    fragments = text.split("________")
+    if len(fragments) != len(block.writing_grids) + 1:
+        raise InvalidDocument(
+            "Conservez les repères ________ de chaque grille d’écriture."
+        )
+    result = []
+    original = []
+    dropped = False
+    for word in (*block.words, None):
+        if word is not None and not word.writing_grid:
+            original.append(word)
+            continue
+        fragment = fragments.pop(0).strip()
+        if fragment:
+            corrected, lost = corrected_word(original or [OcrWord("", False)], fragment)
+            result.append(corrected)
+            dropped |= lost
+        elif original:
+            dropped |= any(w.source_spans for w in original)
+        if word is not None:
+            result.append(word)
+        original.clear()
+    return tuple(result), dropped
+
+
 class Review:
     def __init__(self, result: Path):
         self.original = result
@@ -404,8 +434,8 @@ class Review:
         alerts = list(page.alerts)
         for index, text in edits.items():
             block = blocks[int(index)]
-            word, dropped = corrected_word(block.words, text)
-            blocks[int(index)] = replace(block, words=(word,))
+            words, dropped = _correct_paragraph(block, text)
+            blocks[int(index)] = replace(block, words=words)
             if dropped:
                 alerts.append(REVIEW_SOURCE_INK)
         page = replace(page, alerts=tuple(dict.fromkeys(alerts)))

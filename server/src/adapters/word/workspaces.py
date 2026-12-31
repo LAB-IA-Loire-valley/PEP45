@@ -25,7 +25,7 @@ SHORT = re.compile(
     r"(?P<blank>_{2,}|\.{3,}|…)(?:(?P<gap>[ \u00a0\u202f]*)(?P<unit>km|cm|mm|dm|m[²³]?|kg|mg|g|mL|cL|dL|L|h|min|s|€|%|°C)(?!\w))?",
     re.I,
 )
-WORK_MARK = re.compile(r"PepWork(\d+)N(\d+)I(\d+)([AT])(\d+)B")
+WORK_MARK = re.compile(r"PepWork(\d+)N(\d+)I(\d+)([ATG])(\d+)B")
 
 
 def _marker(run, name, ids, *, before):
@@ -119,8 +119,23 @@ def reserve_workspaces(document, layouts, settings, on_review):
         for group in layout.groups:
             instruction = ""
             trace_pending = False
+            marked = set()
             for index in range(group.start, group.end):
                 block = layout.blocks[index]
+                if (
+                    getattr(block, "writing_grids", ())
+                    and layout.elements[index] not in marked
+                ):
+                    paragraph = Paragraph(layout.elements[index], document)
+                    marked.add(paragraph._p)
+                    for run in paragraph.runs:
+                        drawing = run._r.xpath(
+                            "./w:drawing/wp:inline[wp:docPr/@descr='Grille d’écriture']/wp:extent"
+                        )
+                        if drawing:
+                            width = round(int(drawing[0].get("cx")) / 635)
+                            name = f"PepWork{layout.source}N{group.label}I{next(ids)}G{width}B"
+                            _marker(run, name, ids, before=True)
                 if isinstance(block, OcrParagraph):
                     paragraph = Paragraph(layout.elements[index], document)
                     if block.role == "instruction" or index == group.start:

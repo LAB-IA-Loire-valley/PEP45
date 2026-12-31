@@ -97,6 +97,9 @@ def review_visual_regions(
         if isinstance(block, (OcrTable, SourceFigure))
         if (box := _box(block)) is not None
     ]
+    for block in blocks:
+        if isinstance(block, OcrParagraph):
+            occupied.extend(block.writing_grids)
     review = page.needs_layout_review or len(proposals) > MAX_NEW_ZONES
     checks: list[Region] = []
     with Image.open(BytesIO(image)) as raster:

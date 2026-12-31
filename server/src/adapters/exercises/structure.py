@@ -9,6 +9,7 @@ from PIL import Image
 from src.adapters.ai.ollama_layout import Block, _box
 from src.adapters.ai.surya_reader import _figure
 from src.adapters.exercises.visual_supports import preserve_framed_supports
+from src.adapters.exercises.writing_spaces import preserve_writing_grids
 from src.adapters.pdf.pdf_heading import printed_footer_label
 from src.adapters.pdf.pdf_native import NativeLayer
 from src.adapters.reading.source_reading import (
@@ -29,7 +30,7 @@ from src.domain.ocr import (
 
 PROBLEM = re.compile(r"^(?:probl[èe]me|exercice|activité)\s*(\d+)\b", re.I)
 INSTRUCTION = re.compile(
-    r"^(?:\d+[.)]?\s+)?(?:coche|trace|termine|reproduis|complète|barre|calcule|écris|entoure|relie|colorie|range|utilise|observe|place|recopie|mets|remets|lis|résous|effectue|tu dois|il faut)\b",
+    r"^(?:\d+[.)]?\s+)?(?:coche|trace|termine|reproduis|complète|barre|calcule|écris|entoure|relie|colorie|range|utilise|observe|place|recopie|mets|remets|lis|résous|effectue|réponds|tu dois|il faut)\b",
     re.I,
 )
 BLANK = re.compile(r"_{2,}|\.{3,}|…+")
@@ -689,6 +690,7 @@ def fuse_native(
             result.insert(offset, OcrParagraph(tuple(row)))
         _matching_support(result, raster, width_points, alerts)
         preserve_framed_supports(result, raster, native, width_points, alerts)
+        preserve_writing_grids(result, raster, native, width_points, alerts)
     title = next(
         (b for b in result if isinstance(b, OcrParagraph) and b.role == "title"), None
     )
