@@ -52,6 +52,10 @@ logger = logging.getLogger(__name__)
 PAGE = TypeAdapter(OcrPage)
 PDF_LOCK = Lock()
 PAGINATION_RETRIES = 2
+MISSING_EXERCISE_MARKS = (
+    "Contrôle de la pagination indisponible pour certains exercices. "
+    "Signets de position manquants dans le PDF."
+)
 RENDER_RETRY_ERRORS = (OSError, ValueError, PdfReadError, subprocess.SubprocessError)
 
 
@@ -128,14 +132,13 @@ def _exercise_alerts(exercises, units, alerts):
         if any(
             start not in units or end not in units for start, end in exercise.segments
         ):
-            issue = (
-                f"{name} · vérifier que l’énoncé et son support sont sur la même page."
-            )
+            issue = MISSING_EXERCISE_MARKS
         elif any(units[start] != units[end] for start, end in exercise.segments):
             issue = f"{name} · un bloc de l’exercice déborde. Vérifier la coupure ou choisir un format plus grand."
         else:
             continue
-        issues.append(issue)
+        if issue not in issues:
+            issues.append(issue)
 
 
 def _render_exercises(
@@ -234,7 +237,7 @@ def _render_exercises(
                 )
                 excess = excess_exercises(exercises, units, maximum)
                 missing = tuple(e for e in exercises if e.beginning not in units)
-        for source in {e.source for e in (*excess, *missing)}:
+        for source in {e.source for e in excess}:
             alerts.setdefault(source, []).append(
                 f"Vérifier le plafond de {maximum} exercices par feuille."
             )
@@ -612,7 +615,10 @@ class Review:
             if matches:
                 state["mapping"][str(n)] = matches
             elif rendered:
-                issues.append("Vérifier la correspondance avec les feuilles adaptées.")
+                issues.append(
+                    "Correspondance avec les feuilles adaptées indisponible. "
+                    "Signets de pagination manquants ou invalides dans le PDF."
+                )
             for output_page in state["mapping"].get(str(n), ()):
                 issues.extend(table_alerts.get(output_page, ()))
             for i, exercise in enumerate(page.exercises, 1):
