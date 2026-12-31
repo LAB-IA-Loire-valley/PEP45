@@ -180,6 +180,70 @@ def test_rendered_blanks_are_wide_enough_and_keep_their_unit(tmp_path):
         assert chars.count("__") == 2
 
 
+def test_missing_pdf_bookmarks_are_reported_as_unavailable_checks(
+    tmp_path, monkeypatch
+):
+    from pdf_samples import build_pdf
+
+    from src.adapters.review import document
+
+    def convert(source, work, converter, **options):
+        work.mkdir()
+        pdf = work / "test.pdf"
+        pdf.write_bytes(build_pdf(b"BT /F1 14 Tf 50 320 Td (12) Tj ET"))
+        return pdf, {}, (), ""
+
+    monkeypatch.setattr(document, "_convert_word", convert)
+    monkeypatch.setattr(document.shutil, "which", lambda binary: binary)
+    page = _page(
+        _paragraph("Calcule la quantité.", "instruction"),
+        _paragraph("Il y a __ L.", "answer"),
+    )
+    path = tmp_path / "test.docx"
+    settings = _settings()
+    path.write_bytes(WordFormatter().format_text_pages([page], settings))
+    alerts = {}
+    mapping = {}
+    rendered, _ = render_document(
+        path,
+        settings.font,
+        exercise_alerts=alerts,
+        source_pages=mapping,
+        max_exercises=2,
+    )
+    assert rendered and not mapping
+    assert len(alerts[1]) == 2
+    assert any("Contrôle de la pagination indisponible" in msg for msg in alerts[1])
+    assert all("signet" in msg.casefold() for msg in alerts[1])
+    assert all("indisponible" in msg for msg in alerts[1])
+
+
+def test_missing_unit_bookmark_is_not_a_measured_overflow(tmp_path):
+    from test_pdf_tables import marked_pdf
+
+    from src.adapters.pdf.pdf_workspaces import check_workspaces
+
+    page = _page(
+        _paragraph("Calcule la quantité.", "instruction"),
+        _paragraph("Il y a __ L.", "answer"),
+    )
+    document = Document(BytesIO(WordFormatter().format_text_pages([page], _settings())))
+    marks = document.element.xpath(".//w:bookmarkStart/@w:name")
+    start = next(
+        name for name in marks if name.startswith("PepWork") and name.endswith("B")
+    )
+    assert start[:-1] + "U" in marks
+    pdf = marked_pdf(
+        tmp_path,
+        (b"BT /F1 14 Tf 50 320 Td (12) Tj ET",),
+        [(start, 0, 50, 340), (start[:-1] + "E", 0, 155, 340)],
+    )
+    issues = check_workspaces(pdf, document, double_a5=False)
+    assert len(issues) == 1
+    assert "indisponible" in issues[0].message
+    assert "signet" in issues[0].message.casefold()
+
+
 def test_oversize_circle_reports_lack_of_horizontal_room_in_double_a5(tmp_path):
     page = _page(
         _paragraph("Trace un cercle de centre A et de diamètre 14 cm.", "instruction"),

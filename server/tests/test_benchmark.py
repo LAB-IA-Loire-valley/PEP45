@@ -1,12 +1,13 @@
 import json
 import socket
 from contextlib import ExitStack
+from pathlib import Path
 
 import pytest
 
 from benchmark.ci import eligible, engines_ready, load_settings, run_locked
 from benchmark.runner import retry_surya, validate_corpus
-from benchmark.sandbox import proxy
+from benchmark.sandbox import proxy, sandbox_command
 from src.domain.ocr import OcrError
 
 
@@ -112,6 +113,29 @@ def test_completed_runs_are_not_repeated_and_concurrent_workers_do_not_start(tmp
     assert run_locked(tmp_path, [_run(), _run(id=124, head_branch="main")], benchmark)
     assert run_locked(tmp_path, [_run()], benchmark)
     assert calls == [123, 124]
+
+
+def test_isolated_benchmark_can_use_the_checked_office_build(tmp_path):
+    example = Path(__file__).parents[1] / "benchmark" / ".env.example"
+    configuration = tmp_path / ".env"
+    office = tmp_path / "office"
+    (office / "program").mkdir(parents=True)
+    binary = office / "program" / "soffice"
+    binary.touch(mode=0o700)
+    configuration.write_text(example.read_text() + f"\nLIBREOFFICE_DIR={office}\n")
+    configuration.chmod(0o600)
+    settings = load_settings(configuration)
+    command = sandbox_command(settings, tmp_path, tmp_path / "sockets", "dev-test")
+    position = command.index(str(office))
+    assert command[position - 1 : position + 2] == [
+        "--ro-bind",
+        str(office),
+        "/opt/office",
+    ]
+    assert "/opt/office/program/soffice" in command
+    assert "/opt/bin/libreoffice" in command
+    assert command[command.index("PATH") + 1].startswith("/opt/bin:")
+    assert "--unshare-all" in command
 
 
 def test_failure_is_recorded_once_and_next_revision_still_runs(tmp_path):

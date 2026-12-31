@@ -21,6 +21,8 @@ from pypdfium2 import PdfDocument
 
 from src.adapters.word.word_tables import TABLE_WORD
 
+POSITION_TOLERANCE = 1.5  # points for Writer and PDFium rounding
+
 
 @dataclass(frozen=True)
 class RenderedWord:
@@ -118,13 +120,15 @@ def _mark_paragraph(paragraph, identifiers, table: int, header: bool):
         ]
         for first, last in zip(cuts[:-1], cuts[1:], strict=True):
             element = deepcopy(run._r)
-            run._r.addprevious(element)
+            if last == stop:
+                run._r.getparent().replace(run._r, element)
+            else:
+                run._r.addprevious(element)
             Run(element, run._parent).text = content[first - offset : last - offset]
             if first in starts:
                 _bookmark(element, *starts[first], before=True)
             if last in ends:
                 _bookmark(element, *ends[last], before=False)
-        run._r.getparent().remove(run._r)
         offset = stop
     return words
 
@@ -135,6 +139,26 @@ def _bookmark(run, name: str, identifier: int, *, before: bool) -> None:
     start.set(qn("w:name"), name)
     end = OxmlElement("w:bookmarkEnd")
     end.set(qn("w:id"), str(identifier))
+    if (
+        not before
+        and run.getparent().tag == qn("w:hyperlink")
+        and run.getnext() is None
+    ):
+        # Writer omits empty end bookmarks at the end of hyperlinks.
+        tail = Run(run, None)
+        text = tail.text
+        offset = len(text) - 1
+        while offset > 0 and unicodedata.combining(text[offset]):
+            offset -= 1
+        if offset:
+            anchor = deepcopy(run)
+            run.addnext(anchor)
+            tail.text = text[:offset]
+            Run(anchor, None).text = text[offset:]
+            run = anchor
+        run.addprevious(start)
+        run.addnext(end)
+        return
     if before:
         run.addprevious(start)
     else:
@@ -171,11 +195,17 @@ def check_table_render(
 
             for word in words:
                 start, end = marks.get(word.start), marks.get(word.end)
-                number = (start or end or (0, 0, 0))[0]
+                if not start or not end:
+                    alerts[0] = [
+                        "Contrôle des tableaux indisponible pour certains mots. "
+                        "Signets de position manquants dans le PDF."
+                    ]
+                    continue
+                number = start[0]
                 if word.header:
                     if word.text not in table_headers[word.table]:
                         table_headers[word.table].append(word.text)
-                elif number:
+                else:
                     table_pages[word.table].add(number)
                 message = _word_issue(word, start, end, text_page)
                 if message and message not in alerts[number]:
@@ -208,19 +238,18 @@ def _normalize(text: str) -> str:
 
 
 def _word_issue(word, start, end, text_page) -> str | None:
-    if start and end:
-        page, left, top = start
-        end_page, right, bottom = end
-        if page != end_page or abs(top - bottom) > max(2, word.size * 0.45):
-            return f"Tableau {word.table} · « {word.text} » coupé dans le PDF."
-        width, text = text_page(page)
-        if min(left, right) >= -0.5 and max(left, right) <= width + 0.5:
-            visible = text.get_text_bounded(
-                min(left, right) - 0.8,
-                min(top, bottom) - (word.depth or word.size * 1.25),
-                max(left, right) + 0.8,
-                max(top, bottom) + 0.8,
-            )
-            if _normalize(word.text) in _normalize(visible):
-                return None
+    page, left, top = start
+    end_page, right, bottom = end
+    if page != end_page or abs(top - bottom) > max(2, word.size * 0.45):
+        return f"Tableau {word.table} · « {word.text} » coupé dans le PDF."
+    width, text = text_page(page)
+    if min(left, right) >= -0.5 and max(left, right) <= width + 0.5:
+        visible = text.get_text_bounded(
+            min(left, right) - POSITION_TOLERANCE,
+            min(top, bottom) - (word.depth or word.size * 1.25),
+            max(left, right) + POSITION_TOLERANCE,
+            max(top, bottom) + POSITION_TOLERANCE,
+        )
+        if _normalize(word.text) in _normalize(visible):
+            return None
     return f"Tableau {word.table} · texte incomplet ou illisible à vérifier (« {word.text} »)."

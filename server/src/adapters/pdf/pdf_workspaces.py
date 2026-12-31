@@ -35,8 +35,6 @@ def _bounds(page, section, x, double_a5):
 
 
 def _blank_issue(start, end, unit, column, minimum):
-    if not end:
-        return "vérifier la largeur du blanc de réponse."
     if end[0] != start[0] or abs(end[2] - start[2]) > TOLERANCE:
         return "le blanc de réponse est coupé."
     if unit and (unit[0] != start[0] or abs(unit[2] - start[2]) > TOLERANCE):
@@ -157,7 +155,7 @@ def _extra_grids(document, images, used):
 
 
 def check_workspaces(path, document, *, double_a5):
-    names = document.element.body.xpath(".//w:bookmarkStart/@w:name")
+    names = set(document.element.body.xpath(".//w:bookmarkStart/@w:name"))
     markers = {name: match for name in names if (match := WORK_MARK.fullmatch(name))}
     if not markers:
         return []
@@ -173,17 +171,24 @@ def check_workspaces(path, document, *, double_a5):
             and mark.left is not None
             and mark.top is not None
         }
-        for name, match in markers.items():
+        for name, match in sorted(markers.items()):
             source, label = int(match[1]), int(match[2])
             start = destinations.get(name)
-            if start is None:
+            end = destinations.get(name[:-1] + "E")
+            unit_name = name[:-1] + "U"
+            unit = destinations.get(unit_name)
+            if start is None or (
+                match[4] == "A" and (end is None or unit_name in names and unit is None)
+            ):
                 issues.append(
                     WorkIssue(
                         source,
                         label,
-                        "vérifier la grille d’écriture dans le PDF."
+                        "contrôle de la grille d’écriture indisponible. "
+                        "Signet de position manquant dans le PDF."
                         if match[4] == "G"
-                        else "vérifier l’espace de réponse dans le PDF.",
+                        else "contrôle de l’espace de réponse indisponible. "
+                        "Signet de position manquant dans le PDF.",
                     )
                 )
                 continue
@@ -203,8 +208,6 @@ def check_workspaces(path, document, *, double_a5):
                     issue = _grid_issue(images[start[0]], start, column, minimum, used)
                     move = False
                 else:
-                    end = destinations.get(name[:-1] + "E")
-                    unit = destinations.get(name[:-1] + "U")
                     issue = _blank_issue(start, end, unit, column, minimum)
                     move = False
                 if issue:
