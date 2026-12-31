@@ -1,0 +1,53 @@
+name: Backend
+
+on:
+  workflow_call:
+  push:
+    branches-ignore: [dev, main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: pep45
+          POSTGRES_PASSWORD: local-ci-only
+          POSTGRES_DB: pep45_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U pep45 -d pep45_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: server/reading-engine/package-lock.json
+      - run: npm ci --prefix reading-engine --ignore-scripts
+      - run: sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-fra fonts-dejavu-core
+      - run: uv sync --locked --python 3.12
+      - run: uv run --locked ruff format --check .
+      - run: uv run --locked ruff check .
+      - run: uv run --locked pytest
+        env:
+          PEP45_REQUIRE_OCR_TESTS: "1"
+          PEP45_REQUIRE_READING_ANALYZER: "1"
+      - run: uv run --locked pytest
+        env:
+          PEP45_REQUIRE_OCR_TESTS: "1"
+          PEP45_REQUIRE_READING_ANALYZER: "1"
+          PEP45_TEST_DATABASE_URL: postgresql+psycopg://pep45:local-ci-only@localhost:5432/pep45_test

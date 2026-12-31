@@ -1,0 +1,9 @@
+{
+  "name": "pep45-reading-engine",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@dyscolor/syllabify-fr-wasm": "0.10.1"
+  }
+}
