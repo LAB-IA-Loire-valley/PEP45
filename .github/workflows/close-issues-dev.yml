@@ -1,0 +1,55 @@
+name: Close completed issues on dev
+
+on:
+  pull_request_target:
+    types: [closed]
+    branches: [dev]
+
+permissions:
+  issues: write
+
+jobs:
+  close:
+    if: github.event.pull_request.merged == true && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Close explicitly completed issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          from pathlib import Path
+
+          event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+          body = event["pull_request"].get("body") or ""
+          repo = os.environ["GITHUB_REPOSITORY"]
+          numbers = set()
+          fence = None
+          for line in body.splitlines():
+              marker = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
+              if marker:
+                  delimiter, rest = marker.groups()
+                  if fence is None:
+                      fence = delimiter
+                  elif delimiter[0] == fence[0] and len(delimiter) >= len(fence) and not rest.strip():
+                      fence = None
+                  continue
+              if fence is None:
+                  match = re.fullmatch(r" {0,3}Closes:? +#([1-9][0-9]{0,9}) *", line, re.I)
+                  if match:
+                      numbers.add(int(match[1]))
+          for number in sorted(numbers):
+              path = f"repos/{repo}/issues/{number}"
+              issue = json.loads(subprocess.check_output(["gh", "api", path]))
+              if issue["state"] == "open" and "pull_request" not in issue:
+                  subprocess.run(
+                      ["gh", "api", "--method", "PATCH", path,
+                       "-f", "state=closed", "-f", "state_reason=completed", "--silent"],
+                      check=True,
+                  )
+                  print(f"Issue #{number} closed.")
+          PY

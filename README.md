@@ -24,10 +24,10 @@ Le bouton **XML** fournit le DTBook seul ou dans un ZIP avec ses images. Pour le
 
 Les commandes ci-dessous utilisent Linux ou WSL, [uv](https://docs.astral.sh/uv/), Python 3.12 et Node.js 22.13 ou plus récent avec npm. Installer LibreOffice et les polices des profils sur le serveur pour le rendu PDF. Le premier essai Word ci-dessus fonctionne sans modèles IA.
 
-Depuis un dossier de travail, récupérer la branche `dev` et installer les dépendances verrouillées.
+Depuis un dossier de travail, récupérer la version stable sur `main` et installer les dépendances verrouillées. La branche `dev` contient les changements en cours d’intégration.
 
 ```sh
-git clone --branch dev https://github.com/LAB-IA-Loire-valley/PEP45.git
+git clone --branch main https://github.com/LAB-IA-Loire-valley/PEP45.git
 cd PEP45
 npm ci --prefix server/reading-engine --ignore-scripts
 npm ci --prefix client
@@ -65,7 +65,7 @@ Le worker traite les adaptations et les conversions. Si une tâche reste en atte
 
 ## Traiter les PDF et les scans
 
-PDFium extrait le texte et les positions des objets du PDF. Surya 2.5 lit les pages scannées et les zones à reconnaître. Qwen Vision examine les images et les blocs pour associer les consignes, les figures et les réponses. Qwen Texte intervient pour les reformulations autorisées par le profil. Le moteur applique les réglages dans Word et LibreOffice produit le PDF pour la relecture.
+PDFium extrait le texte et les positions des objets du PDF. Surya 2.5 lit les pages scannées et les zones à reconnaître. Qwen Vision examine les images et les blocs pour associer les consignes, les figures et les réponses. Qwen Texte vérifie les espaces ambigus et peut reformuler les consignes si le profil l’autorise. Le moteur applique les réglages dans Word et LibreOffice produit le PDF pour la relecture.
 
 Pour reproduire la recette de référence, démarrer les services locaux avant le worker. Configurer les variables suivantes dans son terminal.
 
@@ -88,4 +88,4 @@ Voir la [configuration de Surya](docs/recette-surya.md) et le [guide technique](
 
 Après une CI réussie sur une révision éligible, le serveur de recette traite les dix profils du benchmark. Les documents et les résultats individuels restent sur le serveur. La publication des totaux dépend du jeton dédié. Une fois activée, ouvrir [Actions → Rapport du benchmark](https://github.com/LAB-IA-Loire-valley/PEP45/actions/workflows/benchmark-artifact.yml), choisir la révision et télécharger l’artefact CSV et JSON dans **Artifacts** pendant 30 jours. [Procédure du benchmark](docs/benchmark-serveur.md)
 
-[État du prototype](docs/context.md) · [Couverture du cahier des charges](docs/couverture-cdc-prototype.md) · [Organisation du code](docs/organisation.md) · [Consignes de développement](AGENTS.md)
+[État du prototype](docs/context.md) · [Préconisation matérielle pour PLANET](docs/materiel/PEP45-dossier-materiel.pdf) · [Couverture du cahier des charges](docs/couverture-cdc-prototype.md) · [Organisation du code](docs/organisation.md) · [Consignes de développement](AGENTS.md)
