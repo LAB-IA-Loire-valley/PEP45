@@ -2,6 +2,7 @@
 
 import http.client
 import json
+import os
 import socketserver
 import subprocess
 import tempfile
@@ -136,6 +137,22 @@ def sandbox_command(settings, folder, sockets, key):
         "PEP45_QWEN_TIMEOUT_SECONDS": "360",
         "PEP45_TESSERACT_BIN": "/absent/tesseract",
     }
+    if "LIBREOFFICE_DIR" in settings:
+        office = Path(settings["LIBREOFFICE_DIR"])
+        executable = office / "program" / "soffice"
+        if not executable.is_file() or not os.access(executable, os.X_OK):
+            raise ValueError("LibreOffice de recette indisponible.")
+        cmd.extend(
+            [
+                "--ro-bind",
+                str(office),
+                "/opt/office",
+                "--symlink",
+                "/opt/office/program/soffice",
+                "/opt/bin/libreoffice",
+            ]
+        )
+        environment["PATH"] = "/opt/bin:" + environment["PATH"]
     for name, value in environment.items():
         cmd.extend(["--setenv", name, value])
     cmd.extend(

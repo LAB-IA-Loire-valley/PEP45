@@ -26,6 +26,18 @@ Un verrou sérialise les benchmarks. Une révision produit un seul état dans `<
 
 Le rapport confirme la production et l’ouverture des fichiers, avec les pages source attendues. La qualité pédagogique et le temps de retouche se mesurent avec les transcripteurs. Les documents, les profils et les rapports détaillés restent sur le serveur. La rétention est locale et l’espace disponible doit être suivi.
 
+## Vérifier les signets du rendu PDF
+
+Sur le serveur de recette, LibreOffice 7.3.7.2 a produit un PDF sans destinations nommées pour un Word de deux pages contenant quatre signets. LibreOffice 26.2.7.3 a conservé les quatre signets avec la même option d’export. Un signet associe une position du Word à une feuille et à des coordonnées dans le PDF. L’éditeur utilise les deux extrémités d’une page source pour retrouver toutes ses feuilles.
+
+Pour tester un moteur séparé, installer la distribution Linux officielle dans un répertoire privé dédié, vérifier son empreinte et indiquer son répertoire racine dans `LIBREOFFICE_DIR`. Le dossier doit contenir `program/soffice`, exécutable. Le bac à sable monte ce dossier en lecture seule et utilise son binaire pour le rendu. En l’absence du paramètre, le moteur système reste utilisé. [Archive de référence et empreinte](https://download.documentfoundation.org/libreoffice/stable/26.2.7/deb/x86_64/LibreOffice_26.2.7_Linux_x86-64_deb.tar.gz.mirrorlist) · [Option d’export des signets](https://help.libreoffice.org/latest/fr/text/shared/guide/pdf_params.html)
+
+Le rapport privé indique la version de LibreOffice et le nombre de pages rattachées par document. Pour les neuf PDF, comparer `pages_rattachees` à `pages_source` et vérifier les intervalles de `mapping` dans les fichiers de relecture. Le Word d’entrée ne possède pas de pages PDF source. Une feuille de note du transcripteur peut précéder la première page source.
+
+Un signet manquant rend le contrôle concerné indisponible. Les alertes distinguent ce cas d’un débordement mesuré, d’un blanc coupé ou d’un mot incomplet. Vérifier également les polices réelles. La recette utilise Luciole et des substitutions pour Arial et Verdana quand elles sont absentes.
+
+La comparaison à contenu constant reprend les neuf Word de `46e9c10`. Le moteur système avait laissé les 69 correspondances vides. Le moteur isolé a retrouvé les 69 pages. Sur la base de `6160858`, une nouvelle série complète puis un second rendu des neuf Word avec la correction des signets de tableau ont confirmé les 69 correspondances. Les 752 signets de mots ont été vérifiés dans les PDF. Le total de 308 pages de la série inclut le DOCX d’entrée. La comparaison de pagination à contenu constant porte uniquement sur les neuf PDF.
+
 ## Publier le rapport agrégé dans GitHub Actions
 
 Le workflow **Rapport du benchmark** doit être présent sur la branche par défaut `main`. Il vérifie l’identité de l’émetteur, le commit, la branche et le succès de la CI d’origine. La page du run présente le nombre de profils terminés, la durée totale, les pages PDF et un lien vers la CI. L’artefact contient `rapport.csv` et `rapport.json` pendant 30 jours. Le dépôt étant public, ces données sont accessibles aux utilisateurs connectés à GitHub.

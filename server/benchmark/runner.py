@@ -6,6 +6,7 @@ import logging
 import os
 import re
 import resource
+import subprocess
 import sys
 import time
 from collections import Counter
@@ -98,10 +99,16 @@ def describe(job, files, spec):
     state = Review(path).state()
     if spec["pages"] and (not state or len(state["pages"]) != spec["pages"]):
         raise ValueError("Pages source incomplètes.")
+    mapping = state.get("mapping", {}) if state else {}
+    mapped = sum(
+        bool(pages) and all(1 <= n <= len(pdf.pages) for n in pages)
+        for pages in mapping.values()
+    )
     alerts = state.get("alerts", {}) if state else {}
     font = resolve_font(job.profile.font, job.profile.bold)
     return {
         "pages_source": spec["pages"],
+        "pages_rattachees": mapped,
         "pages_pdf": len(pdf.pages),
         "tableaux": len(doc.tables),
         "illustrations": len(doc.inline_shapes),
@@ -132,6 +139,9 @@ def benchmark(corpus, output, revision):
         "revision": revision,
         "modele": os.environ["PEP45_QWEN_MODEL"],
         "surya": "2.5",
+        "libreoffice": subprocess.check_output(
+            ["libreoffice", "--headless", "--version"], text=True, timeout=20
+        ).strip(),
         "empreinte_corpus": hashlib.sha256(
             (corpus / "profils.json").read_bytes()
         ).hexdigest(),

@@ -26,6 +26,7 @@ SETTINGS = {
     "QWEN_PORT",
     "QWEN_MODEL",
 }
+OPTIONAL_SETTINGS = {"GITHUB_TOKEN", "LIBREOFFICE_DIR"}
 
 
 def load_settings(path):
@@ -45,7 +46,7 @@ def load_settings(path):
         key, sep, value = line.partition("=")
         if (
             not sep
-            or key not in SETTINGS | {"GITHUB_TOKEN"}
+            or key not in SETTINGS | OPTIONAL_SETTINGS
             or key in values
             or not re.fullmatch(r"[a-zA-Z0-9_./:+-]+", value)
         ):
@@ -60,7 +61,7 @@ def load_settings(path):
             if not Path(value).is_absolute() or ".." in Path(value).parts:
                 raise ValueError("Chemin de recette invalide.")
         values[key] = value
-    if values.keys() - {"GITHUB_TOKEN"} != SETTINGS:
+    if values.keys() - OPTIONAL_SETTINGS != SETTINGS:
         raise ValueError("Configuration de recette incomplète.")
     return values
 
