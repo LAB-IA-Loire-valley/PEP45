@@ -95,12 +95,73 @@ def _trace_issue(page, start, column, margin):
     return None, False
 
 
+def _on_picture_row(box, y, images):
+    if box[1] - TOLERANCE <= y <= box[3] + TOLERANCE:
+        return True
+    # Writer anchors all bookmarks at the top of the tallest picture in a row.
+    return any(
+        abs(other[1] - box[1]) <= TOLERANCE and abs(other[3] - y) <= TOLERANCE
+        for other in images
+    )
+
+
+def _grid_issue(images, start, column, width, used):
+    candidates = [
+        box
+        for box in images
+        if abs(box[0] - start[1]) <= 9 + TOLERANCE
+        and _on_picture_row(box, start[2], images)
+        and abs(box[2] - box[0] - width) <= TOLERANCE
+    ]
+    if len(candidates) != 1 or (start[0], candidates[0]) in used:
+        return "vérifier la présence de la grille d’écriture."
+    box = candidates[0]
+    used.add((start[0], box))
+    if (
+        box[0] < column[0] - TOLERANCE
+        or box[2] > column[2] + TOLERANCE
+        or box[1] < column[1] - TOLERANCE
+        or box[3] > column[3] + TOLERANCE
+    ):
+        return "la grille d’écriture dépasse la zone imprimable."
+    return None
+
+
+def _extra_grids(document, images, used):
+    """Count each placement, even when the same image is reused in Word."""
+    other_sizes = [
+        (shape.width.pt, shape.height.pt)
+        for shape in document.inline_shapes
+        if shape._inline.docPr.get("descr") != "Grille d’écriture"
+    ]
+    sizes = {(right - left, top - bottom) for _, (left, bottom, right, top) in used}
+    for number, boxes in images.items():
+        for box in boxes:
+            if (number, box) in used:
+                continue
+            left, bottom, right, top = box
+
+            def matches(w, h):
+                return (
+                    abs(w - (right - left)) <= TOLERANCE
+                    and abs(h - (top - bottom)) <= TOLERANCE
+                )
+
+            if any(matches(*size) for size in sizes) and not any(
+                matches(*size) for size in other_sizes
+            ):
+                return True
+    return False
+
+
 def check_workspaces(path, document, *, double_a5):
     names = set(document.element.body.xpath(".//w:bookmarkStart/@w:name"))
     markers = {name: match for name in names if (match := WORK_MARK.fullmatch(name))}
     if not markers:
         return []
     issues = []
+    used = set()
+    images = {}
     with PdfReader(path) as reader, PdfDocument(path) as pdf:
         destinations = {
             key.lstrip("/"): (number, mark.left, mark.top)
@@ -123,7 +184,10 @@ def check_workspaces(path, document, *, double_a5):
                     WorkIssue(
                         source,
                         label,
-                        "contrôle de l’espace de réponse indisponible. "
+                        "contrôle de la grille d’écriture indisponible. "
+                        "Signet de position manquant dans le PDF."
+                        if match[4] == "G"
+                        else "contrôle de l’espace de réponse indisponible. "
                         "Signet de position manquant dans le PDF.",
                     )
                 )
@@ -133,9 +197,33 @@ def check_workspaces(path, document, *, double_a5):
                 minimum = int(match[5]) / 20
                 if match[4] == "T":
                     issue, move = _trace_issue(page, start, column, minimum)
+                elif match[4] == "G":
+                    if start[0] not in images:
+                        images[start[0]] = [
+                            item.get_bounds()
+                            for item in page.get_objects(
+                                filter=[pdfium.FPDF_PAGEOBJ_IMAGE]
+                            )
+                        ]
+                    issue = _grid_issue(images[start[0]], start, column, minimum, used)
+                    move = False
                 else:
                     issue = _blank_issue(start, end, unit, column, minimum)
                     move = False
                 if issue:
                     issues.append(WorkIssue(source, label, issue, move))
+        if (
+            used
+            and not any("grille" in issue.message for issue in issues)
+            and _extra_grids(document, images, used)
+        ):
+            for match in markers.values():
+                if match[4] == "G":
+                    issues.append(
+                        WorkIssue(
+                            int(match[1]),
+                            int(match[2]),
+                            "vérifier les grilles d’écriture en double.",
+                        )
+                    )
     return issues

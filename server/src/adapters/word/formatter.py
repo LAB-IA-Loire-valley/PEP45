@@ -482,6 +482,12 @@ def _append_structured_page(
                 if maximum is not None:
                     planned_breaks.append((paragraph, False))
             _append_picture(document, paragraph, content)
+            if (
+                content.writing_grids
+                and index
+                and isinstance(blocks[index - 1], OcrTable)
+            ):
+                paragraph.paragraph_format.space_before = Pt(6)
             paragraph.paragraph_format.keep_with_next = index in joined or (
                 index + 1 == preamble_end and bool(groups)
             )
@@ -571,6 +577,9 @@ def _append_words(
     for index, word in enumerate(words):
         if index:
             paragraph.add_run(" ")
+        if word.writing_grid:
+            _append_picture(paragraph.part.document, paragraph, word.writing_grid)
+            continue
         spans = [
             s
             for s in word.source_spans
@@ -663,7 +672,9 @@ def _append_picture(
 ) -> None:
     section = document.sections[-1]
     picture_width = min(content_width(section), Pt(figure.width_points * scale))
-    paragraph.add_run().add_picture(BytesIO(figure.png), width=picture_width)
+    picture = paragraph.add_run().add_picture(BytesIO(figure.png), width=picture_width)
+    if figure.writing_grids:
+        picture._inline.docPr.set("descr", "Grille d’écriture")
 
 
 def _uses_script(run: Run, paragraph: Paragraph) -> bool:
